@@ -4,7 +4,8 @@ set -u
 cd "$(dirname "$0")/../.."
 
 BASE="${BASE:-https://localhost:8443}"
-HTTP_BASE="${HTTP_BASE:-http://localhost:8000}"
+HTTP_PORT="$(grep '^HTTP_PORT=' .env 2>/dev/null | cut -d= -f2)"
+HTTP_BASE="${HTTP_BASE:-http://localhost:${HTTP_PORT:-8000}}"
 CA="${CA:-$(mkcert -CAROOT)/rootCA.pem}"
 WORK="$(mktemp -d)"
 RUN="$(date +%s)"
