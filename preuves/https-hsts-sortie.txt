@@ -1,0 +1,20 @@
+$ docker compose ps
+NAME              STATUS                    PORTS
+rempart-app-1     Up 18 seconds (healthy)   8000/tcp
+rempart-db-1      Up 23 seconds (healthy)   5432/tcp
+rempart-proxy-1   Up 18 seconds             443/udp, 2019/tcp, 127.0.0.1:8080->80/tcp, 127.0.0.1:8443->443/tcp
+
+$ curl -sI http://localhost:8080/login
+HTTP/1.1 308 Permanent Redirect
+Location: https://localhost:8443/login
+
+$ curl -sI --cacert rootCA.pem https://localhost:8443/login
+HTTP/2 200 
+strict-transport-security: max-age=31536000; includeSubDomains
+
+$ openssl s_client -connect localhost:8443 -CAfile rootCA.pem
+subject=/O=mkcert development certificate/OU=lucas@MacBook-Air-de-Lucas.local (Lucas Mosimann)
+issuer=/O=mkcert development CA/OU=lucas@MacBook-Air-de-Lucas.local (Lucas Mosimann)/CN=mkcert lucas@MacBook-Air-de-Lucas.local (Lucas Mosimann)
+    Verify return code: 0 (ok)
+
+# 16/12/2026 10:04:58

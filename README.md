@@ -21,7 +21,7 @@ docker compose up -d --build
 
 `mkcert -install` ajoute une autorité de certification locale au trousseau du système (mot de passe demandé) : le navigateur reconnaît alors le certificat sans avertissement. Le dossier `certs/` contient la clé privée : il est ignoré par Git et par Docker.
 
-Remplir les deux mots de passe de `.env` avant le premier lancement, par exemple avec `openssl rand -hex 24`. Ils sont vides dans `.env.example` : Compose refuse de démarrer tant qu'ils manquent.
+Remplir les deux mots de passe de `.env` avant le premier lancement, par exemple avec `openssl rand -hex 24`, puis la clé de chiffrement : `ENCRYPTION_KEYS=k1:` suivi de `openssl rand -base64 32`. Ils sont vides dans `.env.example` : Compose refuse de démarrer tant qu'ils manquent.
 
 Pour obtenir un compte admin : s'inscrire sur `/register`, puis lancer `./src/scripts/promote-admin.sh moi@exemple.fr`.
 
@@ -31,6 +31,7 @@ Pour obtenir un compte admin : s'inscrire sur `/register`, puis lancer `./src/sc
 | https://localhost:8443/register | Inscription                                                                                |
 | https://localhost:8443/admin    | Administration (rôle admin uniquement)                                                     |
 | https://localhost:8443/account  | Mon compte : résumé des données et suppression du compte                                   |
+| https://localhost:8443/confidentialite | Politique de confidentialité (publique, liée dans le pied de page)                   |
 | http://localhost:8000           | Redirige en `308` vers https://localhost:8443 (même chemin)                                |
 | https://localhost:8443/health   | Vérifie l'app **et** la base (`200 {"db":"up"}` ou `503 {"db":"down"}`)                    |
 
@@ -49,6 +50,7 @@ Pour obtenir un compte admin : s'inscrire sur `/register`, puis lancer `./src/sc
 | `./src/scripts/promote-admin.sh <email>`                                 | Donne le rôle admin à un compte existant           |
 | `npm test`                                                               | Tests unitaires et tests d'intégration automatisés |
 | `./src/scripts/proofs.sh`                                                | Lance toutes les vérifications de sécurité         |
+| `docker compose exec app node src/scripts/rotate-encryption-key.js`      | Rechiffre les secrets 2FA avec la clé active       |
 
 ### Variables d'environnement
 
@@ -62,8 +64,9 @@ Définies dans `.env` (jamais commité ; modèle : `.env.example`).
 | `APP_DB_USER`       | `rempart_app`   | Compte **applicatif** au moindre privilège, le seul utilisé par l'app                                 |
 | `APP_DB_PASSWORD`   | _(vide)_        | Mot de passe du compte applicatif, généré de la même façon. Obligatoire                               |
 | `COOKIE_SECURE`     | `true`          | Drapeau `Secure` du cookie de session. Toujours laisser à `true` et passer par https://localhost:8443 |
+| `ENCRYPTION_KEYS`   | _(vide)_        | Clés AES-256 du chiffrement au repos, `id:base64` séparées par des virgules ; la première chiffre. Obligatoire |
 
-Le conteneur `app` ne reçoit que les identifiants du compte applicatif (`compose.yaml`) : le mot de passe admin ne lui est jamais transmis. `NODE_ENV=production` y est forcé.
+Le conteneur `app` ne reçoit que les identifiants du compte applicatif (`compose.yaml`) : le mot de passe admin ne lui est jamais transmis. À l'inverse, la base reçoit une liste explicite de variables (plus d'`env_file`) : la clé de chiffrement n'entre jamais dans le conteneur qui stocke les données chiffrées. `NODE_ENV=production` y est forcé.
 
 ⚠️ Le script `db/init/01-init.sh` ne s'exécute que sur un volume vide : après un changement de schéma, lancer `docker compose down -v`.
 
@@ -71,6 +74,8 @@ Le conteneur `app` ne reçoit que les identifiants du compte applicatif (`compos
 
 ```
 .
+├── .github/workflows/security.yml  CI : npm audit, Semgrep, gitleaks à chaque push et PR
+├── .npmrc                save-exact, engine-strict
 ├── compose.yaml          proxy + app + db ; seul le proxy est exposé, app en lecture seule
 ├── Caddyfile             HTTPS (certificat mkcert), HSTS, HTTP redirigé vers HTTPS
 ├── certs/                certificat et clé mkcert (non versionnés)
@@ -80,7 +85,7 @@ Le conteneur `app` ne reçoit que les identifiants du compte applicatif (`compos
 │   ├── auth/             password, session, totp
 │   ├── config/db.js      pool PostgreSQL
 │   ├── middleware/       access, rate-limit, security, upload
-│   ├── lib/              errors, format
+│   ├── lib/              errors, format, field-crypto (AES-256-GCM), logger, security-alerts
 │   ├── repository/       accès SQL par domaine
 │   ├── services/         logique métier routes → services → repositories
 │   ├── routes/           contrôleurs HTTP + route /health
@@ -92,6 +97,8 @@ Le conteneur `app` ne reçoit que les identifiants du compte applicatif (`compos
 │   └── integration/      tests HTTP des charges d'attaque
 └── src/scripts/
     ├── proofs.sh         vérifie toutes les protections ci-dessous
+    ├── rotate-encryption-key.js  rechiffre les secrets 2FA (rotation de clé)
+    ├── ci-faille-demo.sh  pousse une PR piégée pour prouver que la CI bloque
     └── promote-admin.sh  attribue le rôle admin
 ```
 
@@ -125,7 +132,7 @@ npm test
 ./src/scripts/proofs.sh
 ```
 
-Le script lance 101 attaques et vérifications contre l'app qui tourne, en HTTPS. Il couvre la suppression de compte, les secrets (gitleaks), HTTPS et HSTS, les en-têtes de sécurité, CORS, l'injection SQL, les droits du compte DB, XSS, CSP, l'upload, les mots de passe, l'authentification, les sessions, l'autorisation, l'IDOR, le mass assignment, la limitation des tentatives et les erreurs.
+Le script lance 120 attaques et vérifications contre l'app qui tourne, en HTTPS. Il couvre la suppression de compte, le chiffrement au repos et sa rotation de clé, la page de confidentialité, les secrets (gitleaks), HTTPS et HSTS, les en-têtes de sécurité, CORS, l'injection SQL, les droits du compte DB, XSS, CSP, l'upload, les mots de passe, l'authentification, les sessions, l'autorisation, l'IDOR, le mass assignment, la limitation des tentatives et les erreurs.
 
 Il crée des comptes de test, coupe brièvement la base pour provoquer une erreur 500, puis redémarre l'app pour remettre les compteurs de tentatives à zéro.
 
@@ -138,6 +145,7 @@ Les secrets ne sont jamais dans le dépôt :
 | Secret                                 | Où il vit                                                                  | Protection                                                          |
 | -------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Mots de passe PostgreSQL               | `.env` (droits `600`)                                                      | `.gitignore` et `.dockerignore`                                     |
+| Clé de chiffrement (`ENCRYPTION_KEYS`) | `.env` (droits `600`), transmise au seul conteneur `app`                   | `.gitignore` et `.dockerignore`, rotation documentée (section 14)   |
 | Clé privée TLS (`localhost-key.pem`)   | `certs/` (droits `600`), monté en lecture seule dans Caddy                 | `.gitignore` et `.dockerignore`                                     |
 | Clé de l'autorité mkcert (`rootCA-key.pem`) | `~/Library/Application Support/mkcert`, hors du projet                | Jamais copiée dans le projet                                        |
 
@@ -572,7 +580,7 @@ La même requête récupère d'abord les identifiants des fichiers (CTE `WITH ow
 
 **Moindre privilège conservé :** le compte applicatif reçoit `DELETE ON users`, mais toujours pas `UPDATE` sur `users` : il ne peut toujours pas changer un rôle. La suppression ne vise que `req.user.id`, qui vient de la session : impossible de supprimer le compte d'un autre.
 
-**Journal :** l'événement `account.deleted` ne contient que l'identifiant numérique et le nombre de fichiers effacés, jamais l'e-mail. Limite connue : les anciennes lignes de journal (`auth.register`, `auth.login_failed`) peuvent contenir l'e-mail. Elles disparaissent avec la rotation des journaux Docker, et ne sont pas réécrites a posteriori.
+**Journal :** l'événement `account.deleted` ne contient que l'identifiant numérique et le nombre de fichiers effacés, jamais l'e-mail. Limite connue : les anciennes lignes de journal (`auth.register`, `auth.login_failed`) peuvent contenir l'e-mail. Elles disparaissent avec la rotation des journaux Docker (3 fichiers de 10 Mo, voir section 15), et ne sont pas réécrites a posteriori.
 
 **Preuves** (script, compte jetable avec une note, un fichier, la 2FA en cours et deux sessions ouvertes) :
 
@@ -582,6 +590,215 @@ La même requête récupère d'abord les identifiants des fichiers (CTE `WITH ow
 - après : **0 ligne** dans les 7 tables, le fichier n'est plus dans `/data/uploads` ;
 - la seconde session ouverte est rejetée et la reconnexion répond `401` ;
 - l'adresse peut servir à un nouveau compte, qui reçoit un nouvel identifiant : rien n'est réattaché à l'ancien.
+
+### 14. Chiffrement au repos du secret 2FA (AES-256-GCM)
+
+**Quel champ, et pourquoi lui.** Le champ le plus sensible de la base est `totp_credentials.secret`, le secret partagé de la 2FA. Les mots de passe et les codes de secours sont déjà hachés en Argon2id, mais ce secret ne peut pas l'être : le serveur doit le relire en clair pour recalculer le code à six chiffres. Avant ce chiffrement, un dump de la base (sauvegarde volée, injection SQL, accès au volume) donnait directement le second facteur de chaque compte. Les notes ne sont pas chiffrées de cette façon : la recherche `ILIKE` porte sur leur contenu (voir la limite plus bas).
+
+**Algorithme : AES-256-GCM** ([`src/lib/field-crypto.js`](src/lib/field-crypto.js)), avec `node:crypto` uniquement, sans dépendance. Ce mode, chiffrement authentifié, suit l'OWASP Cryptographic Storage Cheat Sheet :
+
+| Élément | Choix | Raison |
+| ------- | ----- | ------ |
+| Clé | 256 bits aléatoires (`openssl rand -base64 32`), taille vérifiée au démarrage | Une clé tronquée ou mal copiée bloque le démarrage au lieu de chiffrer avec une clé faible |
+| Nonce | 96 bits tirés par `crypto.randomBytes` **à chaque chiffrement** | Un nonce réutilisé avec la même clé casse GCM. Tirage aléatoire : collision négligeable sous 2³² chiffrements par clé (NIST SP 800-38D), très loin du nombre de comptes |
+| Tag | 128 bits, vérifié par `decipher.final()` | Tout octet modifié (chiffré, nonce ou tag) est rejeté, sans déchiffrer de valeur corrompue |
+| Données associées (AAD) | `totp_credentials.secret:<user_id>` | Le chiffré est lié à sa ligne : recopié sur un autre compte, il ne se déchiffre pas |
+
+**Format stocké :** `v1:<id de clé>:<nonce base64url>:<chiffré+tag base64url>`, par exemple `v1:k1:YzljFxZIZtTl3Xks:7OMppHjNKN9V7MCVM…`. L'identifiant de clé permet la rotation. Le préfixe de version permettra de changer d'algorithme plus tard. Sur une base neuve, `CHECK (secret LIKE 'v1:%')` interdit d'insérer un secret en clair, même par erreur.
+
+**Où le chiffrement a lieu :** dans le repository ([`src/repository/mfa.js`](src/repository/mfa.js)). `createPending` chiffre, `getCredential` déchiffre. Les services et les vues ne voient que le secret en clair, et seulement quand ils en ont besoin.
+
+**La clé, hors du code et hors de la base :**
+
+- elle vit dans `.env` (droits `600`, ignoré par Git et Docker), jamais dans le dépôt : `.env.example` contient `ENCRYPTION_KEYS=` vide, et gitleaks n'y trouve rien ;
+- `compose.yaml` l'exige (`${ENCRYPTION_KEYS:?…}`) et ne la transmet **qu'au conteneur `app`**. Le conteneur `db` reçoit désormais une liste explicite de variables au lieu de tout `.env` : un accès à la base ou à son volume ne donne jamais la clé ;
+- l'app refuse de démarrer sans clé valide (`fieldCipher()` appelé avant `listen`), au lieu de casser la 2FA à la première connexion.
+
+**Plan de rotation.** `ENCRYPTION_KEYS` contient une liste de clés : la **première chiffre**, **toutes déchiffrent**. La rotation se fait donc sans coupure :
+
+1. Générer une nouvelle clé et la placer **en tête** : `ENCRYPTION_KEYS=k2:<nouvelle>,k1:<ancienne>`.
+2. Recréer l'app pour qu'elle lise la nouvelle liste : `docker compose up -d app`. Les nouvelles écritures utilisent `k2`, les anciens secrets se lisent encore avec `k1`.
+3. Rechiffrer l'existant : `docker compose exec app node src/scripts/rotate-encryption-key.js` (`--dry-run` pour compter d'abord). Le script déchiffre chaque secret, le rechiffre avec `k2` et un nouveau nonce, puis l'écrit par `UPDATE … WHERE secret = <ancienne valeur>` : une ligne modifiée entre-temps n'est jamais écrasée. Il se termine par `"remainingUnderOtherKey":0`, sinon il sort en erreur.
+4. Retirer `k1` de `.env`, `docker compose up -d app`, puis détruire l'ancienne clé.
+
+**Quand ?** Une fois par an (cryptopériode), à chaque départ d'une personne qui a eu accès à `.env`, et **immédiatement** si la clé a pu fuir. En cas de fuite, la rotation ne suffit pas : les sauvegardes déjà faites restent lisibles avec l'ancienne clé. Il faut donc aussi demander aux utilisateurs de réenrôler leur 2FA (nouveau secret).
+
+**Migration de l'existant :** le même script reconnaît les secrets encore en clair d'une base créée avant ce changement (base32 pur) et les chiffre. Sur la base de développement, il a chiffré les 5 secrets en clair ; relancé ensuite, il n'a rien eu à faire ([`preuves/chiffrement-migration-sortie.txt`](preuves/chiffrement-migration-sortie.txt)) :
+
+```
+AVANT  1|M7BTNDE6…            (base32 en clair)
+{"activeKey":"k1","dryRun":false,"current":0,"rotated":0,"migrated":5,"changed":0,"errors":0,"remainingUnderOtherKey":0}
+APRÈS  1|v1:k1:0jJtc4o5_ETUdoNw:hyJKwBT1OEOrKBzB_VPdO55dzq_bXHC1…
+```
+
+**Preuves** (`./src/scripts/proofs.sh`, section « Chiffrement au repos », sortie dans [`preuves/chiffrement-confidentialite-sortie.txt`](preuves/chiffrement-confidentialite-sortie.txt)) :
+
+- le secret affiché à l'utilisateur n'apparaît nulle part dans la table ; aucune ligne ne commence autrement que par `v1:` ;
+- aucun nonce ne se répète dans la table ;
+- l'activation de la 2FA avec un vrai code TOTP réussit : le déchiffrement fonctionne de bout en bout ;
+- le chiffré d'alice recopié sur la ligne de bob donne une `500` neutre et jamais le secret d'alice (AAD) ;
+- la clé n'est ni dans `src/`, `tests/`, `db/`, `compose.yaml` ou `Dockerfile`, ni dans le conteneur `db` ; Compose refuse de démarrer sans clé et l'app refuse une clé de 11 octets ;
+- **rotation réelle** vers une clé temporaire : 8 secrets rechiffrés, 0 restant. Alice se connecte ensuite avec son code TOTP. Bob retrouve son secret, y compris quand l'app ne connaît **plus que** la nouvelle clé. La rotation inverse ramène tout sous la clé de `.env`.
+
+Tests unitaires ([`tests/unit/field-crypto.test.js`](tests/unit/field-crypto.test.js), `npm test`) : aller-retour, 1 000 chiffrements de la même valeur → 1 000 nonces distincts, un bit modifié → rejet, mauvais contexte → rejet, rotation entre deux clés, clés absentes, trop courtes, mal formées ou en double refusées.
+
+**Limites connues :** la clé est dans l'environnement du processus. Un attaquant qui exécute du code dans le conteneur `app` peut donc la lire. Un KMS ou un coffre (Vault) avec chiffrement d'enveloppe serait l'étape suivante. Les notes et les fichiers ne sont pas chiffrés au niveau applicatif ; la page de confidentialité le dit.
+
+### 15. Page de confidentialité
+
+[`/confidentialite`](https://localhost:8443/confidentialite) ([`src/views/privacy.ejs`](src/views/privacy.ejs)) est publique, liée dans le pied de page de toutes les pages et sous le formulaire d'inscription, et servie avec les mêmes en-têtes de sécurité que le reste du site. Elle couvre les informations de l'article 13 du RGPD :
+
+| Rubrique | Contenu |
+| -------- | ------- |
+| Responsable et contact | Responsable du projet, adresse de contact (à remplacer par une adresse réelle avant toute mise en ligne) |
+| Finalités et bases légales | Une ligne par donnée : compte, mot de passe, notes et fichiers, 2FA et sessions relèvent de l'**exécution du contrat** (art. 6.1.b) ; limitation des tentatives et journaux relèvent de l'**intérêt légitime** de sécurité (art. 6.1.f) |
+| Durées | Jusqu'à la suppression du compte pour les données du compte ; 30 min d'inactivité et 8 h au maximum pour les sessions ; 5 min pour un défi 2FA ; 15 min en mémoire pour les compteurs de tentatives ; rotation 3 × 10 Mo pour les journaux |
+| Cookies | Un seul, `rempart_sid`, strictement nécessaire, donc exempté de consentement ; aucun traceur ni script tiers |
+| Destinataires | Aucun tiers, aucun transfert hors UE |
+| Droits | Accès, rectification, effacement (self-service sur `/account`), portabilité, opposition et limitation ; délai d'un mois ; réclamation auprès de la CNIL |
+
+**Les durées affichées viennent du code**, pas d'un texte recopié : [`src/routes/legal.js`](src/routes/legal.js) lit `IDLE_SECONDS`, `ABSOLUTE_SECONDS` et la fenêtre des limiteurs. Si une durée change dans le code, la page change avec elle.
+
+**Durée réelle des journaux :** la page annonce une rotation. Elle est désormais vraiment configurée : `compose.yaml` limite chaque conteneur à 3 fichiers de 10 Mo (`x-logging`). Auparavant, les journaux Docker grossissaient sans limite.
+
+**Preuves :** `/confidentialite` répond `200` sans compte ; les rubriques et le lien `mailto:` sont présents ; les durées affichées correspondent aux constantes ; le lien apparaît dans le pied de page et à l'inscription ; la CSP est présente ; aucune erreur dans la console du navigateur ([`preuves/confidentialite-page.jpg`](preuves/confidentialite-page.jpg)).
+
+### 16. Pipeline CI de sécurité (GitHub Actions)
+
+[`.github/workflows/security.yml`](.github/workflows/security.yml) se déclenche à **chaque push et chaque pull request**. Trois jobs tournent en parallèle ; un seul en échec rend le run rouge et bloque la PR.
+
+| Job | Commande | Bloque si |
+| --- | --- | --- |
+| Audit des dépendances | contrôle d'épinglage, `npm ci`, `npm audit --audit-level=high`, `npm audit signatures` | une version n'est pas exacte dans `package.json`, le lockfile manque ou ne correspond pas, une dépendance a une vulnérabilité `high` ou `critical`, ou une signature du registre est invalide (détail en section 17) |
+| Semgrep | `semgrep scan --config p/javascript --config p/nodejs --config p/expressjs --config p/secrets --error` | un résultat bloquant (injection, `eval`, XSS, secret en dur…) |
+| gitleaks | `gitleaks git . --redact --exit-code 1` sur **tout l'historique** (`fetch-depth: 0`) | un secret apparaît dans n'importe quel commit, même supprimé depuis |
+
+**Le pipeline est lui-même durci** ([OWASP CI/CD Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html)) :
+
+- `permissions: contents: read` : le jeton du workflow ne peut rien écrire ;
+- actions tierces épinglées par **SHA de commit** (un tag peut être déplacé par un attaquant) ;
+- `persist-credentials: false` : le jeton n'est pas laissé dans `.git/config` pour les étapes suivantes ;
+- Semgrep (image `semgrep/semgrep:1.189.0`) et gitleaks (`8.30.1`) en version fixe, archive gitleaks vérifiée par **somme SHA-256** avant exécution ;
+- `npm ci --ignore-scripts` : aucun script d'installation d'une dépendance ne s'exécute dans le job d'audit ;
+- aucun secret requis, `timeout-minutes` sur chaque job, `--metrics=off` pour Semgrep.
+
+**Ce que la mise en place a trouvé.** Lancés sur le code existant, les outils ont remonté deux vrais points, corrigés avant d'activer le blocage :
+
+- `npm audit` : `cross-spawn` 7.0.6 (dépendance d'`argon2`, via `cross-env`) en sévérité **critical**. Corrigé par `npm audit fix` (passage en 7.1.2, lockfile seulement) ;
+- Semgrep : `res.sendFile(path.join(UPLOAD_DIR, file.id))` dans `routes/files.js` (`express-res-sendfile`, traversée de chemin). L'id était déjà validé comme UUID v4 et lu en base, donc pas exploitable, mais le téléchargement passe maintenant par `res.sendFile(file.id, { root: UPLOAD_DIR, dotfiles: "deny" })` : Express refuse lui-même toute sortie du dossier.
+
+**Preuve d'un run rouge.** [`src/scripts/ci-faille-demo.sh`](src/scripts/ci-faille-demo.sh) crée la branche `demo/faille-ci` avec une faille par outil, la pousse et ouvre une PR (à ne jamais fusionner) :
+
+| Faille volontaire | Outil | Résultat attendu |
+| --- | --- | --- |
+| `lodash@4.17.20` ajouté aux dépendances | npm audit | `1 high severity vulnerability`, exit 1 |
+| `eval(req.query.expr)` dans une route | Semgrep | `code-string-concat`, `direct-response-write`, exit 1 |
+| fausse clé AWS (`AKIA…`) générée au hasard, écrite en dur | gitleaks (+ Semgrep `p/secrets`) | `leaks found: 2`, exit 1 |
+
+Vérifié en local avant de pousser : les trois commandes du workflow sortent en `0` sur `main` et en `1` sur la branche piégée.
+
+**Preuves :** mêmes commandes et versions que la CI, lancées en local : vert sur `main` ([`preuves/ci-local-vert.jpg`](preuves/ci-local-vert.jpg)), rouge sur la branche piégée ([`preuves/ci-local-rouge.jpg`](preuves/ci-local-rouge.jpg)), sortie texte complète ([`preuves/ci-sortie.txt`](preuves/ci-sortie.txt)). Runs GitHub : vert sur `main` ([`preuves/ci-run-vert.jpg`](preuves/ci-run-vert.jpg)), rouge sur la PR piégée ([`preuves/ci-run-rouge.jpg`](preuves/ci-run-rouge.jpg)).
+
+**Pour que le rouge empêche vraiment la fusion**, la protection de la branche `main` doit exiger les trois jobs (*Settings → Branches → Require status checks to pass*).
+
+### 17. Dépendances et chaîne d'approvisionnement (A03:2025)
+
+**Zéro vulnérabilité, toutes sévérités confondues.** `npm audit` ne trouve rien sur les 144 paquets installés (6 directs, 138 transitifs). Il n'y a donc **aucune exception à justifier**. Le seul problème rencontré, `cross-spawn` 7.0.6 en *critical* (tiré par `argon2` → `cross-env`), a été corrigé par `npm audit fix` en 7.1.2, sans changer aucune dépendance directe (voir section 16).
+
+**Versions épinglées à deux niveaux :**
+
+| Niveau | Ce qui est figé | Comment |
+| --- | --- | --- |
+| `package.json` | les 6 dépendances directes, en version exacte (`"express": "5.3.0"`, plus de `^`) | versions reprises du lockfile, donc aucune mise à jour ; `.npmrc` contient `save-exact=true` pour que `npm install x` écrive aussi une version exacte |
+| `package-lock.json` (commité) | les 144 paquets, transitifs compris, chacun avec son hash `integrity` (sha512) et son URL `registry.npmjs.org` | `npm ci` (Dockerfile et CI) installe exactement le lockfile et échoue s'il ne correspond pas à `package.json` |
+
+`.npmrc` active aussi `engine-strict=true` : l'installation échoue si la version de Node ne respecte pas `"engines": { "node": ">=22" }`.
+
+**Contrôlé à chaque push** par le job « Audit des dépendances » de la CI (section 16) :
+
+1. aucune plage `^`, `~`, `*` ou `latest` dans `package.json` (vérifié : remettre `"ejs": "^3.1.10"` fait échouer l'étape) ;
+2. `npm ci` : lockfile présent et cohérent ;
+3. `npm audit --audit-level=high` : échec dès une vulnérabilité haute ou critique, dépendances de dev comprises ;
+4. `npm audit signatures` : chaque paquet porte une signature valide du registre npm (144/144), ce qui détecte un paquet altéré en route ou sur un miroir.
+
+**Paquets en retard, sans vulnérabilité :** `argon2` 0.45.2 (0.45.3 disponible, correctif mineur) et `ejs` 3.1.10 (7.0.2 disponible, changement de version majeure). Aucun n'a d'avis de sécurité. `ejs` 7 peut casser les templates : la montée de version se fera dans une modification dédiée, avec les tests XSS, et pas en même temps que l'épinglage.
+
+**Preuves :** les trois objectifs, un par bloc ([`preuves/dependances-objectifs.jpg`](preuves/dependances-objectifs.jpg)) ; sortie de l'audit, des signatures, des versions et du contrôle du lockfile ([`preuves/dependances-audit.jpg`](preuves/dependances-audit.jpg), [`preuves/dependances-sortie.txt`](preuves/dependances-sortie.txt)). Installation propre depuis le lockfile (`npm ci`) dans un dossier vide, puis tests unitaires : 8/8.
+
+### 18. Journalisation de sécurité et alerte (A09:2025)
+
+**Un seul point d'écriture.** Tout passe par [`src/lib/logger.js`](src/lib/logger.js) : une ligne JSON par événement sur stderr, collectée par Docker (`docker compose logs app`), avec une rotation à 3 × 10 Mo (`x-logging`). Avant l'écriture, `sanitize()` nettoie chaque entrée, quel que soit le niveau d'imbrication :
+
+| Donnée | Traitement |
+| --- | --- |
+| clés `password`, `confirmation`, `token`, `secret`, `cookie`, `authorization`, `session`, `otp`, `code`, `backup`… | remplacées par `[REDACTED]` |
+| `email` | remplacé par `account` : pseudonyme HMAC-SHA256 de 16 caractères, stable (on peut corréler les échecs d'un même compte) mais non réversible sans la clé. Cette clé est dérivée par HKDF de la clé de chiffrement courante. |
+| e-mail glissé dans un texte libre (message d'erreur SQL…) | remplacé par `<account:pseudonyme>` |
+| chaînes longues, objets profonds | tronqués (300 caractères, 4 niveaux) |
+| sauts de ligne | échappés par `JSON.stringify` : aucune fausse ligne ne peut être injectée dans le journal |
+
+**Ce qui est journalisé :**
+
+| Événement | Niveau | Champs |
+| --- | --- | --- |
+| `auth.login_failed`, `auth.login_throttled`, `auth.mfa_failed` | warn | `account` (pseudonyme), `ip` |
+| `access.denied` (403) | warn | `method`, `path` (sans la query string), `userId`, `reason` (`role.admin_required`, `csrf.foreign_origin`, `csrf.cross_site`), `ip` |
+| `access.unauthenticated` (401) | warn | idem, `reason: auth.required` |
+| `admin.action` | info | `adminId`, `method`, `path`, `status`, `ip` : toute requête admin autorisée, y compris les futures actions |
+| `auth.mfa_enabled`, `auth.mfa_disabled`, `auth.mfa_disable_failed`, `account.deleted`, `auth.login`, `auth.logout` | info / warn | `userId`, `ip` |
+| `security.alert.login_failures` | **alert** | nombre d'échecs, seuil, fenêtre, IP distinctes, répartition par type |
+
+**Pourquoi garder l'IP :** c'est une donnée personnelle, mais elle est indispensable pour enquêter sur une attaque et la bloquer (intérêt légitime, annoncé sur `/confidentialite`). Sa durée de conservation est bornée par la rotation des journaux. Le mot de passe, l'e-mail et le jeton de session ne servent pas à l'enquête : ils ne sont jamais écrits.
+
+**L'alerte** ([`src/lib/security-alerts.js`](src/lib/security-alerts.js)) : une fenêtre glissante compte les échecs de connexion (mot de passe, 2FA, tentatives bloquées) **toutes IP confondues**. Au 10ᵉ échec en 60 s :
+
+- une entrée de niveau `alert` est écrite dans le journal ;
+- si `ALERT_WEBHOOK_URL` est défini, un message part vers ce webhook (format compatible Slack, Discord et Mattermost). Il ne contient que des compteurs, ni IP ni compte ;
+- l'alarme se tait ensuite pendant 60 s, pour éviter le spam pendant une attaque.
+
+Le seuil global complète la limitation par IP (20 par 15 min) : une attaque répartie sur beaucoup d'IP passe sous la limite par IP, mais pas sous ce seuil. Les réglages `ALERT_LOGIN_FAILURES`, `ALERT_WINDOW_SECONDS` et `ALERT_WEBHOOK_URL` se trouvent dans `.env` (voir `.env.example`).
+
+**Vérifié :**
+
+- 5 tests unitaires (`tests/unit/logging.test.js`) : masquage, pseudonyme, une seule ligne JSON, alerte à 10 et pas à 9, pas d'alerte pour des échecs étalés sur plus d'une minute ;
+- 9 vérifications dans `proofs.sh`, contre l'app qui tourne ;
+- scénario réel : 10 échecs → alerte au 10ᵉ ; 403 admin et CSRF journalisés avec leur raison ; action admin tracée. Dans les journaux, on compte 0 mot de passe, 0 e-mail et 0 jeton ;
+- webhook testé avec un récepteur local, qui a reçu le message.
+
+**Limites connues :**
+
+- l'accès à la note ou au fichier d'un autre utilisateur répond `404` (sans révéler que la ressource existe) et n'est pas journalisé comme refus ;
+- `promote-admin.sh` agit directement en base, en dehors de l'app : il n'apparaît pas dans ce journal ;
+- le compteur d'alerte est en mémoire et repart à zéro au redémarrage de l'app.
+
+**Preuves :** [`preuves/journalisation.jpg`](preuves/journalisation.jpg), [`preuves/journalisation-sortie.txt`](preuves/journalisation-sortie.txt).
+
+### 19. Fermé par défaut quand une vérification échoue (A10:2025)
+
+**Principe :** une vérification qui plante, une base coupée ou une valeur inattendue aboutit toujours à un refus. Aucun chemin d'erreur ne mène à `next()` sans erreur.
+
+| Situation | Comportement | Où |
+| --- | --- | --- |
+| exception dans `requireAuth` / `requireRole` | **403** `check_failed.*`, journalisé `access.check_failed` (pile comprise) | [`middleware/access.js`](src/middleware/access.js) : `evaluate()` |
+| valeur inattendue (`role: "ADMIN"`, `["admin"]`, objet, `id: "1"`, `0`, `NaN`…) | refus : l'accès n'est accordé que si la vérification renvoie **exactement** `true` | idem |
+| base coupée pendant le chargement de la session | l'exception remonte (Express 5 transmet les rejets `async`) → **500** générique ; `req.user` n'est jamais renseigné | `auth/session.js` → `lib/errors.js` |
+| exception dans une route | 500 générique, avec une référence à 8 caractères ; le détail et la pile ne vont qu'au journal | `createErrorHandler` |
+| erreur avec un `status` douteux (`"403"`, `200`, `302`, `600`, absent) | **500** : seul un entier entre 400 et 599 est repris | idem |
+| la page d'erreur elle-même plante | repli sur un texte brut générique, journalisé `error_page.render_failed` | `render()` |
+| exception hors requête (`unhandledRejection`, `uncaughtException`) | journalisée au niveau `fatal`, puis arrêt du processus (code 1) ; Docker relance un processus propre | `server.js` |
+| démarrage sans clé de chiffrement valide | refus de démarrer | `server.js` (section 14) |
+
+Toutes les réponses d'erreur portent `Cache-Control: no-store`.
+
+**Trouvé en écrivant les tests :** une erreur dont le `status` vaut la chaîne `"403"` passait le test `>= 400`, car JavaScript convertit la chaîne en nombre. Le gestionnaire appelait alors `res.status("403")`, ce qu'Express 5 refuse : c'est donc le gestionnaire d'erreurs lui-même qui plantait. Corrigé : le statut doit être un entier.
+
+**Vérifié :**
+
+- 7 tests unitaires ([`tests/unit/fail-closed.test.js`](tests/unit/fail-closed.test.js)) : lecture de `req.user` qui lève une exception, valeurs de rôle et d'id piégées, message SQL sensible jamais affiché, statuts invalides, page d'erreur cassée.
+- `proofs.sh`, base coupée (`docker compose stop db`), avec une **session admin valide** : `/admin`, `/account`, `/files`, `/notes/1`, `/2fa/setup` et `POST /notes` répondent tous `500`, jamais `200` ni `3xx`. Un anonyme sur `/admin` est redirigé vers `/login`. Les pages ne montrent ni nom de table ni pile. Chaque 500 est journalisé avec sa référence. La note envoyée n'est pas créée. Quand la base revient, la même session rouvre `/admin`.
+- App démarrée avec une promesse rejetée sans `catch` : ligne `fatal` dans le journal, puis arrêt avec le code 1.
+
+**Preuves :** les trois objectifs ([`preuves/fail-closed.jpg`](preuves/fail-closed.jpg), [`preuves/fail-closed-sortie.txt`](preuves/fail-closed-sortie.txt)) ; la page réellement servie sur `/admin` base coupée, avec une session admin valide, et la ligne de journal de même référence ([`preuves/fail-closed-base-coupee.jpg`](preuves/fail-closed-base-coupee.jpg), [`preuves/fail-closed-base-coupee.txt`](preuves/fail-closed-base-coupee.txt)).
 
 ## Utilisation de l'IA
 
@@ -596,3 +813,8 @@ La même requête récupère d'abord les identifiants des fichiers (CTE `WITH ow
 | Claude (Claude Code) | Vérification de l'absence de CORS, 5 vérifications ajoutées au script, section README. | curl avec `Origin` tiers, `null` et preflight ; `fetch` réel depuis une autre origine dans le navigateur, bloqué par la same-origin policy. |
 | Claude (Claude Code) | Vérification des en-têtes de sécurité (CSP, nosniff, Referrer-Policy, Permissions-Policy), 6 vérifications ajoutées au script, documentation directive par directive. | `curl -I` et parcours connecté dans le navigateur, console sans violation de CSP. La doc de la CSP était fausse (`img-src 'self'` au lieu de `'self' data:`), corrigée. |
 | Claude (Claude Code) | HTTPS avec certificats mkcert dans Caddy, redirection HTTP → HTTPS, en-tête HSTS, passage des scripts et tests en HTTPS. | Script de preuves (71/71) et tests d'intégration (3/3) en HTTPS ; vérification de l'émetteur du certificat avec `openssl s_client`. |
+| Claude (Claude Code) | Chiffrement AES-256-GCM du secret 2FA, clés en variable d'environnement avec rotation, script de rotation et de migration, page de confidentialité, rotation des journaux Docker, 19 vérifications et 6 tests unitaires. | Migration réelle des 5 secrets en clair de la base de développement, puis rotation aller-retour avec connexion TOTP. Le premier passage du script avait 3 échecs. Deux venaient de la limite d'inscription (10 par IP) : le compte de test n'était pas créé, et deux contrôles passaient sans rien tester. Ils exigent maintenant un secret non vide. Le troisième venait d'un motif `-key` trop large qui attrapait `rotate-encryption-key.js`. Page vérifiée dans le navigateur. |
+| Claude (Claude Code) | Workflow GitHub Actions (npm audit, Semgrep, gitleaks) durci selon l'OWASP, script de PR piégée, section README. | Les trois scans lancés en local avec les mêmes versions que la CI : `npm audit` a trouvé `cross-spawn` critical et Semgrep un `sendFile` à durcir, tous deux corrigés avant d'activer le blocage. Faille volontaire testée sur une copie du dépôt : les trois outils sortent bien en erreur. |
+| Claude (Claude Code) | Épinglage exact des dépendances directes, `.npmrc`, contrôles CI (versions épinglées, `npm audit signatures`), section README. | Lockfile comparé avant et après : aucune version changée. Installation propre `npm ci` dans un dossier vide, audit à 0, 144/144 signatures, tests 8/8. Contrôle d'épinglage testé en remettant un `^` : l'étape échoue bien. |
+| Claude (Claude Code) | Journal centralisé avec masquage et pseudonymisation, événements de refus et d'actions admin, alerte 10 échecs/minute avec webhook, 5 tests unitaires, 9 vérifications dans `proofs.sh`. | Scénario réel contre l'app, puis recherche des mots de passe, e-mails et jetons dans les journaux : aucune occurrence. Webhook testé avec un récepteur local. Le test a révélé que les e-mails étaient écrits en clair dans les échecs de connexion (corrigé) et un chemin `/admin/` mal formé (corrigé). |
+| Claude (Claude Code) | Contrôles d'accès fermés par défaut (`evaluate()`), gestionnaire d'erreurs durci, arrêt sur exception hors requête, 7 tests unitaires, 6 vérifications « base coupée » dans `proofs.sh`. | Base réellement coupée avec une session admin valide : 6 routes protégées en 500, aucune ouverte. App démarrée avec une promesse rejetée : arrêt avec le code 1. Les tests ont révélé qu'un `status` sous forme de chaîne (`"403"`) faisait planter le gestionnaire d'erreurs lui-même : corrigé. |

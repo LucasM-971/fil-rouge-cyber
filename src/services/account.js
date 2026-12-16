@@ -7,10 +7,12 @@ const limits = require("../middleware/rate-limit");
 
 const CONFIRMATION = "SUPPRIMER";
 
+// Renvoie le résumé du compte de l'utilisateur.
 async function summary(user) {
   return users.findAccount(user.id);
 }
 
+// Supprime le compte : limite de tentatives, mot de confirmation, mot de passe, puis effacement des fichiers.
 async function deleteAccount(user, body) {
   const retryAfter = limits.loginByAccount.retryAfter(user.email);
   if (retryAfter > 0) return { status: 429, retryAfter, error: "Trop de tentatives. Réessayez dans quelques minutes." };

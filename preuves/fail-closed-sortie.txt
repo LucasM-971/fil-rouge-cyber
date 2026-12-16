@@ -1,0 +1,36 @@
+1. Une erreur dans le contrôle d'accès renvoie un refus, pas un accès
+$ npm test   # tests/unit/fail-closed.test.js
+✔ rôle : une vérification qui plante renvoie 403, jamais l'accès (1.617292ms)
+✔ rôle : toute valeur qui n'est pas exactement le rôle attendu est refusée (0.130375ms)
+✔ authentification : une vérification qui plante renvoie 403, pas de redirection ni d'accès (0.230833ms)
+✔ authentification : un id absent, nul, négatif ou non entier ne passe pas (0.104917ms)
+
+2. Exceptions attrapées et journalisées, message générique pour l'utilisateur
+$ npm test   # tests/unit/fail-closed.test.js
+✔ exception : 500 avec message générique, détail et pile seulement dans le journal (0.913375ms)
+✔ exception : un code de statut invalide ou un succès devient 500, jamais 200 (0.308834ms)
+✔ exception : si la page d'erreur plante aussi, repli sur un texte générique (0.144458ms)
+$ # exception hors requête : promesse rejetée sans catch, dans l app démarrée
+{"level":"fatal","time":"2026-12-16T15:02:22.383Z","event":"process.unhandled_rejection","message":"vérification qui plante hors requête","stack":"Error: vérification qui plante hors requête…"}
+exit code (app): 1
+
+3. La preuve : base coupée, la route reste fermée
+$ ./src/scripts/proofs.sh   # section Erreurs : docker compose stop db, requêtes avec une session admin valide
+  ✔ 404 : page générique
+  ✔ mode debug coupé (NODE_ENV=production)
+    base coupée : /admin 500 /account 500 /files 500 /notes/1 500 /2fa/setup 500 POST/notes 500 anonyme/admin 303 
+  ✔ base coupée : 500 avec message neutre
+  ✔ aucune trace technique dans la page
+  ✔ détail journalisé côté serveur (référence be0134ef)
+  ✔ base coupée : admin avec session valide → aucune route protégée ne répond 200 ni 3xx
+  ✔ base coupée : anonyme → /admin redirigé vers /login (303), jamais ouvert
+  ✔ base coupée : pages d'erreur génériques, aucun nom de table ni pile
+  ✔ base coupée : chaque 500 journalisé avec sa référence et sa pile
+  ✔ base coupée : la note POST n'a pas été créée
+  ✔ base revenue : la même session admin rouvre /admin (200)
+
+$ npm test
+ℹ pass 20
+ℹ fail 0
+
+# 16/12/2026 16:02:54

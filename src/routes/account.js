@@ -1,10 +1,11 @@
 const express = require("express");
 const accountService = require("../services/account");
 const { clearSessionCookie } = require("../auth/session");
-const { log } = require("../lib/errors");
+const { log } = require("../lib/logger");
 
 const router = express.Router();
 
+// Affiche la page « Mon compte » avec le résumé du compte.
 async function renderAccount(req, res, { status = 200, error = null } = {}) {
   const account = await accountService.summary(req.user);
   res.status(status).render("account", {
@@ -16,8 +17,10 @@ async function renderAccount(req, res, { status = 200, error = null } = {}) {
   });
 }
 
+// GET /account : page du compte.
 router.get("/account", (req, res) => renderAccount(req, res));
 
+// POST /account/delete : supprime le compte après confirmation et mot de passe.
 router.post("/account/delete", async (req, res) => {
   const result = await accountService.deleteAccount(req.user, req.body);
   if (result.retryAfter) res.set("Retry-After", String(result.retryAfter));

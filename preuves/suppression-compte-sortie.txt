@@ -1,0 +1,20 @@
+## AVANT suppression (utilisateur id=64, rgpd-1797414416@test.local)
+users | email | notes | files | sessions
+1 | 1 | 1 | 1 | 1
+fichier sur disque :
+/data/uploads/dfcfe4f4-42f7-4c33-ad05-52f2e31608c9
+
+## POST /account/delete (mot de passe + SUPPRIMER)
+HTTP 303 -> https://localhost:8443/login?deleted=1
+
+## APRÈS suppression
+users | email | notes | files | sessions
+0 | 0 | 0 | 0 | 0
+fichier sur disque :
+ls: /data/uploads/dfcfe4f4-42f7-4c33-ad05-52f2e31608c9: No such file or directory
+ancienne session (cookie rejoué) sur / :
+HTTP 303 -> https://localhost:8443/login
+reconnexion avec l'ancien mot de passe :
+HTTP 401
+
+# 16/12/2026 10:46:57

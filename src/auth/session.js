@@ -12,10 +12,12 @@ const cookieOptions = {
   path: "/",
 };
 
+// Hache le jeton de session en SHA-256 : seule l'empreinte est stockée en base.
 function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+// Lit le jeton de session dans l'en-tête Cookie de la requête.
 function readToken(req) {
   const header = req.headers.cookie || "";
   for (const part of header.split(";")) {
@@ -25,6 +27,7 @@ function readToken(req) {
   return null;
 }
 
+// Middleware : charge l'utilisateur connecté depuis le cookie de session, ou efface un cookie invalide.
 async function loadSession(req, res, next) {
   const token = readToken(req);
   if (!token) return next();
@@ -42,6 +45,7 @@ async function loadSession(req, res, next) {
   next();
 }
 
+// Ouvre une nouvelle session (nouveau jeton, anti-fixation) et pose le cookie.
 async function startSession(req, res, userId) {
   const previous = readToken(req);
   await sessions.removeExpired(previous ? hashToken(previous) : null, IDLE_SECONDS);
@@ -51,14 +55,16 @@ async function startSession(req, res, userId) {
   res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ABSOLUTE_SECONDS * 1000 });
 }
 
+// Efface le cookie de session dans le navigateur.
 function clearSessionCookie(res) {
   res.clearCookie(COOKIE_NAME, cookieOptions);
 }
 
+// Déconnecte : supprime la session en base et efface le cookie.
 async function endSession(req, res) {
   const token = readToken(req);
   if (token) await sessions.remove(hashToken(token));
   clearSessionCookie(res);
 }
 
-module.exports = { loadSession, startSession, endSession, clearSessionCookie };
+module.exports = { COOKIE_NAME, IDLE_SECONDS, ABSOLUTE_SECONDS, loadSession, startSession, endSession, clearSessionCookie };

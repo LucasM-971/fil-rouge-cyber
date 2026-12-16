@@ -1,0 +1,49 @@
+# Pipeline CI de sécurité : mêmes commandes et versions que .github/workflows/security.yml
+# 16/12/2026 11:41:42
+
+########## main (attendu : vert) ##########
+
+$ npm audit --omit=dev --audit-level=high
+found 0 vulnerabilities
+exit code (npm audit): 0
+
+$ semgrep scan --config p/javascript --config p/nodejs --config p/expressjs --config p/secrets --metrics=off --error --text
+ • Findings: 0 (0 blocking)
+ • Rules run: 107
+ • Targets scanned: 65
+exit code (semgrep): 0
+
+$ gitleaks git . --redact --exit-code 1
+11:41AM INF 2 commits scanned.
+11:41AM INF scanned ~210714 bytes (210.71 KB) in 73.8ms
+11:41AM INF no leaks found
+exit code (gitleaks): 0
+
+########## branche demo/faille-ci (attendu : rouge) ##########
+
+$ npm audit --omit=dev --audit-level=high
+# npm audit report
+lodash  <=4.17.23
+Severity: high
+1 high severity vulnerability
+exit code (npm audit): 1
+
+$ semgrep scan --config p/javascript --config p/nodejs --config p/expressjs --config p/secrets --metrics=off --error --text
+    ❯❱ javascript.express.security.audit.xss.direct-response-write.direct-response-write
+            7┆ res.send(String(eval(req.query.expr)));
+   ❯❯❱ javascript.lang.security.audit.code-string-concat.code-string-concat
+            7┆ res.send(String(eval(req.query.expr)));
+   ❯❯❱ generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value
+           11┆ const AWS_ACCESS_KEY_ID = "AKIA****************" (masquée);
+   ❯❯❱ generic.secrets.security.detected-aws-secret-access-key.detected-aws-secret-access-key
+           12┆ const AWS_SECRET_ACCESS_KEY = "****************************************" (masquée);
+ • Findings: 4 (4 blocking)
+ • Rules run: 107
+ • Targets scanned: 65
+exit code (semgrep): 1
+
+$ gitleaks git . --redact --exit-code 1
+11:41AM INF 4 commits scanned.
+11:41AM INF scanned ~251927 bytes (251.93 KB) in 93.3ms
+11:41AM WRN leaks found: 2
+exit code (gitleaks): 1

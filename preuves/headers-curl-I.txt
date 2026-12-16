@@ -1,0 +1,23 @@
+$ curl -I https://localhost:8443/login
+HTTP/2 200 
+alt-svc: h3=":443"; ma=2592000
+content-security-policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+content-type: text/html; charset=utf-8
+cross-origin-opener-policy: same-origin
+cross-origin-resource-policy: same-origin
+date: Wed, 16 Dec 2026 09:13:28 GMT
+etag: W/"52c-TgbmAgjV9KReOq0LcEq3j4b+xVo"
+permissions-policy: camera=(), microphone=(), geolocation=()
+referrer-policy: same-origin
+strict-transport-security: max-age=31536000; includeSubDomains
+x-content-type-options: nosniff
+x-frame-options: DENY
+content-length: 1324
+
+$ curl -I https://localhost:8443/style.css
+HTTP/2 200 
+content-security-policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+permissions-policy: camera=(), microphone=(), geolocation=()
+referrer-policy: same-origin
+x-content-type-options: nosniff
+# 16/12/2026 10:13:28

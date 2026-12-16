@@ -1,0 +1,102 @@
+<%- include("partials/header") %>
+<article class="legal" aria-labelledby="privacy-title">
+  <h1 id="privacy-title">Politique de confidentialité</h1>
+  <p class="muted">Dernière mise à jour : <%= privacy.updatedAt %>.</p>
+
+  <p>Rempart est un coffre-fort en ligne : vous y rangez des notes et des fichiers privés. Cette page dit quelles données nous traitons, pourquoi, sur quelle base légale, combien de temps nous les gardons, et comment exercer vos droits (articles 13 et 15 à 22 du RGPD).</p>
+
+  <section aria-labelledby="controller-title">
+    <h2 id="controller-title">Responsable du traitement</h2>
+    <p><%= privacy.controller %>.</p>
+    <p>Contact pour toute question ou demande sur vos données : <a href="mailto:<%= privacy.contact %>"><%= privacy.contact %></a>.</p>
+  </section>
+
+  <section aria-labelledby="data-title">
+    <h2 id="data-title">Données traitées, finalités, bases légales et durées</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th scope="col">Données</th><th scope="col">Finalité</th><th scope="col">Base légale</th><th scope="col">Durée de conservation</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Adresse e-mail, date d'inscription, rôle</td>
+            <td>Créer et identifier votre compte</td>
+            <td>Exécution du contrat (art. 6.1.b)</td>
+            <td>Jusqu'à la suppression du compte</td>
+          </tr>
+          <tr>
+            <td>Mot de passe, stocké uniquement sous forme de hash Argon2id</td>
+            <td>Vous authentifier</td>
+            <td>Exécution du contrat (art. 6.1.b)</td>
+            <td>Jusqu'à la suppression du compte</td>
+          </tr>
+          <tr>
+            <td>Notes (titre, contenu) et fichiers (contenu, nom d'origine, type, taille)</td>
+            <td>Fournir le service de coffre-fort</td>
+            <td>Exécution du contrat (art. 6.1.b)</td>
+            <td>Jusqu'à leur suppression par vous, ou celle du compte</td>
+          </tr>
+          <tr>
+            <td>Secret 2FA (chiffré) et codes de secours (hachés)</td>
+            <td>Double authentification, si vous l'activez</td>
+            <td>Exécution du contrat (art. 6.1.b)</td>
+            <td>Jusqu'à la désactivation de la 2FA ou la suppression du compte</td>
+          </tr>
+          <tr>
+            <td>Session : jeton haché, dates de création et de dernière activité</td>
+            <td>Vous garder connecté</td>
+            <td>Exécution du contrat (art. 6.1.b)</td>
+            <td><%= privacy.sessionIdleMinutes %> minutes d'inactivité, <%= privacy.sessionMaxHours %> heures au maximum. Vérification 2FA en cours : <%= privacy.mfaChallengeMinutes %> minutes</td>
+          </tr>
+          <tr>
+            <td>Adresse IP et e-mail saisi lors des tentatives de connexion</td>
+            <td>Bloquer les attaques par force brute</td>
+            <td>Intérêt légitime : sécuriser les comptes (art. 6.1.f)</td>
+            <td><%= privacy.rateLimitMinutes %> minutes, en mémoire seulement, jamais en base</td>
+          </tr>
+          <tr>
+            <td>Journaux techniques : événement, date, adresse IP, identifiant du compte ; en cas d'échec de connexion, un pseudonyme du compte visé (jamais l'e-mail, le mot de passe ni le jeton)</td>
+            <td>Détecter et analyser les incidents de sécurité</td>
+            <td>Intérêt légitime : sécuriser le service (art. 6.1.f)</td>
+            <td>Rotation automatique (<%= privacy.logRotation %>) : les lignes les plus anciennes sont effacées en premier</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Aucune donnée n'est vendue, utilisée à des fins publicitaires ou de profilage, ni soumise à une décision automatisée. L'adresse e-mail et le mot de passe sont nécessaires pour créer un compte ; tout le reste est facultatif.</p>
+  </section>
+
+  <section aria-labelledby="cookies-title">
+    <h2 id="cookies-title">Cookies</h2>
+    <p>Un seul cookie : <code><%= privacy.cookieName %></code>, le cookie de session, strictement nécessaire pour vous garder connecté. Il est exempté de consentement. Aucun cookie de mesure d'audience, de publicité ou de réseau social, aucun script tiers.</p>
+  </section>
+
+  <section aria-labelledby="recipients-title">
+    <h2 id="recipients-title">Destinataires et hébergement</h2>
+    <p>Vos données ne sont transmises à aucun tiers. Seul le responsable du traitement, en tant qu'administrateur technique, peut accéder au serveur. Le service est hébergé localement, sans transfert hors de l'Union européenne.</p>
+  </section>
+
+  <section aria-labelledby="security-title">
+    <h2 id="security-title">Sécurité</h2>
+    <ul>
+      <li>Connexion uniquement en HTTPS (HSTS).</li>
+      <li>Mots de passe et codes de secours hachés avec Argon2id, jamais stockés en clair.</li>
+      <li>Secret 2FA chiffré au repos en AES-256-GCM, avec une clé conservée hors de la base de données.</li>
+      <li>Chaque compte n'accède qu'à ses propres notes et fichiers. Les notes et fichiers ne sont pas chiffrés de bout en bout : l'administrateur technique du serveur pourrait techniquement les lire.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="rights-title">
+    <h2 id="rights-title">Vos droits</h2>
+    <ul>
+      <li><strong>Accès</strong> : la page <a href="/account">Mon compte</a> résume vos données ; une copie complète est envoyée sur demande.</li>
+      <li><strong>Rectification</strong> : vos notes se modifient directement ; pour votre e-mail, écrivez-nous.</li>
+      <li><strong>Effacement</strong> : <a href="/account">Mon compte</a> → « Supprimer mon compte » efface immédiatement et définitivement le compte, les notes, les fichiers, la 2FA et toutes les sessions.</li>
+      <li><strong>Portabilité</strong> : vos notes et fichiers vous sont remis dans un format lisible par machine, sur demande.</li>
+      <li><strong>Opposition et limitation</strong> : pour les traitements fondés sur l'intérêt légitime (journaux, limitation des tentatives).</li>
+    </ul>
+    <p>Écrivez à <a href="mailto:<%= privacy.contact %>"><%= privacy.contact %></a> depuis l'adresse de votre compte. Réponse sous un mois au plus. Si la réponse ne vous satisfait pas, vous pouvez saisir la CNIL : <a href="https://www.cnil.fr/fr/plaintes">cnil.fr/fr/plaintes</a>.</p>
+  </section>
+</article>
+<%- include("partials/footer") %>

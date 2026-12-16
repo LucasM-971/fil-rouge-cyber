@@ -1,0 +1,23 @@
+$ SELECT user_id, secret FROM totp_credentials  -- AVANT migration (secret tronqué à 8 caractères)
+1|M7BTNDE6…
+2|N6BTERRB…
+3|CA34E3CW…
+7|FH2ZENWD…
+15|EYXA2LMB…
+
+$ docker compose exec app node src/scripts/rotate-encryption-key.js --dry-run
+{"activeKey":"k1","dryRun":true,"current":0,"rotated":0,"migrated":5,"changed":0,"errors":0,"remainingUnderOtherKey":5}
+
+$ docker compose exec app node src/scripts/rotate-encryption-key.js
+{"activeKey":"k1","dryRun":false,"current":0,"rotated":0,"migrated":5,"changed":0,"errors":0,"remainingUnderOtherKey":0}
+code de sortie : 0
+
+$ SELECT user_id, secret FROM totp_credentials  -- APRÈS migration
+1|v1:k1:0jJtc4o5_ETUdoNw:hyJKwBT1OEOrKBzB_VPdO55dzq_bXHC1Yme2M9hwSKHb6ZUQGUeAT1W8ZI10xxnh
+2|v1:k1:2qBqKfTwGw1R93et:wVqsi8OUwY8u-8hMtBbCaYlX9uAvUSYB79W9XNYMUFx0ccs4GxUEkUDgKwHqzH-N
+3|v1:k1:RVZ8dEycgteZu7ad:SfTg0Br98aqSCr3vOtdVA8PpeRBhSBFW7zVJ7nuABarkbOAvkJ743zK02KNZTenI
+7|v1:k1:FB4iKvAAwIH_Nh2c:yovsdZPd3vsZidHmV2Ne-8Rc4HbDmnALz9gjnuYmgovYzzmI0Oh6z6-GW0oz46LC
+15|v1:k1:Cfk7MYQrQ51pLAsN:dyyi6lBdYGM_bTZiIBdbaait1lcDWDgg7JYiZw4HWQX0Dd6T_Pf_EgU2vrPmszHR
+
+$ relance (idempotente)
+{"activeKey":"k1","dryRun":false,"current":5,"rotated":0,"migrated":0,"changed":0,"errors":0,"remainingUnderOtherKey":0}

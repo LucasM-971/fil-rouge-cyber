@@ -1,4 +1,5 @@
 const { Pool } = require("pg");
+const { log } = require("../lib/logger");
 
 const pool = new Pool({
   host: process.env.DB_HOST,
@@ -8,10 +9,17 @@ const pool = new Pool({
   connectionTimeoutMillis: 3000,
 });
 
-pool.on("error", (err) => console.error(JSON.stringify({ level: "error", source: "db", message: err.message })));
+// Journalise les erreurs de connexion inattendues du pool sans faire planter l'application.
+pool.on("error", (err) => log("error", { source: "db", message: err.message }));
 
+// Exécute une requête SQL paramétrée (protège des injections SQL).
 function query(text, params = []) {
   return pool.query(text, params);
 }
 
-module.exports = { query };
+// Ferme toutes les connexions à la base.
+function close() {
+  return pool.end();
+}
+
+module.exports = { query, close };

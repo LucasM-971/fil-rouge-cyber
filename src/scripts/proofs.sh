@@ -15,7 +15,20 @@ CAROL="carol-$RUN@test.local"
 PASS=0
 FAIL=0
 
-trap 'rm -rf "$WORK"' EXIT
+KEYS_FROM_ENV="$(grep '^ENCRYPTION_KEYS=' .env | cut -d= -f2-)"
+ROTATING=0
+
+restore_keys() {
+  # Si le script s'arrête en pleine rotation, la base repasse sous la clé de .env.
+  [ "$ROTATING" = 1 ] || return 0
+  ENCRYPTION_KEYS="$KEYS_FROM_ENV,$PROOF_KEY" docker compose up -d --no-deps app >/dev/null 2>&1
+  wait_ready
+  docker compose exec -T app node src/scripts/rotate-encryption-key.js >/dev/null 2>&1
+  docker compose up -d --no-deps app >/dev/null 2>&1
+  ROTATING=0
+}
+
+trap 'restore_keys; rm -rf "$WORK"' EXIT
 
 curl() {
   command curl --cacert "$CA" "$@"
@@ -65,6 +78,28 @@ user_id() {
   db_app "SELECT id FROM users WHERE email = '$1'"
 }
 
+totp_code() {
+  # Code TOTP du secret $1, décalé de $2 secondes : la protection anti-rejeu refuse deux fois le même pas.
+  node -e '
+    const crypto = require("node:crypto");
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let bits = 0, value = 0; const bytes = [];
+    for (const c of process.argv[1]) { value = (value << 5) | alphabet.indexOf(c); bits += 5; if (bits >= 8) { bits -= 8; bytes.push((value >>> bits) & 255); } }
+    const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor((Date.now() / 1000 + Number(process.argv[2])) / 30)));
+    const h = crypto.createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+    const o = h[19] & 15;
+    console.log(String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0"));
+  ' "$1" "${2:-0}"
+}
+
+setup_secret() {
+  curl -s -b "$1" "$BASE/2fa/setup" | grep -o '<code>[A-Z2-7]*</code>' | sed 's/<[^>]*>//g'
+}
+
+db_secret() {
+  db_app "SELECT secret FROM totp_credentials WHERE user_id = $1"
+}
+
 wait_ready() {
   tries=0
   until curl -sf -o /dev/null "$BASE/health"; do
@@ -101,7 +136,7 @@ git --git-dir="$SNAP/.git" --work-tree=. add -A
 git --git-dir="$SNAP/.git" --work-tree=. -c user.name=preuve -c user.email=preuve@test.local commit -qm snapshot
 check ".env ignoré par Git" "$(result "git check-ignore -q .env")"
 check "clé et certificat mkcert ignorés par Git" "$(result "git check-ignore -q certs/localhost-key.pem && git check-ignore -q certs/localhost.pem")"
-check "ni .env ni clé privée dans ce que Git suivrait" "$(result "! git --git-dir='$SNAP/.git' ls-files | grep -qE '(^|/)\\.env\$|\\.pem\$|-key'")"
+check "ni .env ni clé privée dans ce que Git suivrait" "$(result "! git --git-dir='$SNAP/.git' ls-files | grep -qE '(^|/)\\.env\$|\\.pem\$|-key\\.(pem|key)\$'")"
 check "gitleaks sur l'historique : aucun secret" "$(result "gitleaks git '$SNAP' --redact --no-banner --log-level error")"
 cut -d= -f1 .env.example | sort > "$WORK/example.keys"
 check ".env.example sans aucun mot de passe" "$(result "! grep -qE '^[A-Z_]*PASSWORD=.+' .env.example")"
@@ -277,6 +312,54 @@ check "reconnexion impossible (401)" "$(result "[ \$(login '$WORK/z.jar' '$DAVE'
 check "le journal ne garde pas l'e-mail du compte supprimé" "$(result "docker compose logs app | grep '\"account.deleted\"' | grep -q '\"userId\":$DAVE_ID' && ! docker compose logs app | grep 'account\\.' | grep -q '$DAVE'")"
 check "l'adresse peut être réutilisée pour un nouveau compte" "$(result "[ \$(register '$DAVE' '$PASSWORD') = 303 ] && [ -n \"\$(user_id '$DAVE')\" ] && [ \"\$(user_id '$DAVE')\" != '$DAVE_ID' ]")"
 
+echo "Chiffrement au repos (secret 2FA, AES-256-GCM)"
+# Comptes existants : l'inscription est limitée à 10 par IP et par quart d'heure.
+ALICE_ID="$(user_id "$ALICE")"
+BOB_ID="$(user_id "$BOB")"
+ALICE_SECRET="$(setup_secret "$A")"
+BOB_SECRET="$(setup_secret "$B")"
+KEY_ID="${KEYS_FROM_ENV%%:*}"
+echo "    secret affiché à alice : $(echo "$ALICE_SECRET" | cut -c1-6)…   en base : $(db_secret "$ALICE_ID" | cut -c1-40)…"
+check "en base, le secret est chiffré (v1:$KEY_ID:nonce:chiffré), jamais en clair" "$(result "[ -n '$ALICE_SECRET' ] && [ -n '$BOB_SECRET' ] && db_secret $ALICE_ID | grep -qE '^v1:$KEY_ID:[A-Za-z0-9_-]{16}:[A-Za-z0-9_-]+\$' && ! db_app 'SELECT secret FROM totp_credentials' | grep -q '$ALICE_SECRET'")"
+check "aucun secret en clair dans toute la table" "$(result "[ \$(db_app \"SELECT count(*) FROM totp_credentials WHERE secret !~ '^v1:'\") = 0 ]")"
+check "un nonce unique par valeur (aucun nonce répété dans la table)" "$(result "[ \$(db_app \"SELECT count(*) - count(DISTINCT split_part(secret, ':', 3)) FROM totp_credentials\") = 0 ]")"
+check "déchiffrement : alice active la 2FA avec son code TOTP" "$(result "[ \$(status_of -b '$A' --data \"code=\$(totp_code '$ALICE_SECRET')\" '$BASE/2fa/setup') = 200 ] && [ \$(db_app 'SELECT enabled FROM totp_credentials WHERE user_id = $ALICE_ID') = t ]")"
+BOB_STORED="$(db_secret "$BOB_ID")"
+db_app "UPDATE totp_credentials SET secret = (SELECT secret FROM totp_credentials WHERE user_id = $ALICE_ID) WHERE user_id = $BOB_ID" > /dev/null
+curl -s -o "$WORK/swap.html" -w '%{http_code}' -b "$B" "$BASE/2fa/setup" > "$WORK/swap.code"
+check "chiffré d'alice recopié sur la ligne de bob : rejeté (AAD), secret non divulgué" "$(result "[ \$(cat '$WORK/swap.code') = 500 ] && ! grep -q '$ALICE_SECRET' '$WORK/swap.html'")"
+db_app "UPDATE totp_credentials SET secret = '$BOB_STORED' WHERE user_id = $BOB_ID" > /dev/null
+check "clé absente du code et du dépôt : ENCRYPTION_KEYS vide dans .env.example" "$(result "grep -qx 'ENCRYPTION_KEYS=' .env.example && ! grep -rqF '${KEYS_FROM_ENV#*:}' src tests db compose.yaml Dockerfile")"
+check "clé transmise à l'app uniquement, jamais au conteneur de la base" "$(result "docker compose exec -T app printenv ENCRYPTION_KEYS > /dev/null && ! docker compose exec -T db printenv ENCRYPTION_KEYS > /dev/null")"
+check "Compose refuse de démarrer sans clé" "$(result "! ENCRYPTION_KEYS= docker compose config --quiet 2>/dev/null")"
+check "l'app refuse de démarrer avec une clé trop courte" "$(result "docker compose run --rm --no-deps -T -e ENCRYPTION_KEYS=k1:dHJvcC1jb3VydA== app 2>&1 | grep -q '32 octets'")"
+
+PROOF_KEY="preuve:$(openssl rand -base64 32)"
+ROTATING=1
+ENCRYPTION_KEYS="$PROOF_KEY,$KEYS_FROM_ENV" docker compose up -d --no-deps app > /dev/null 2>&1
+wait_ready
+ROTATION="$(docker compose exec -T app node src/scripts/rotate-encryption-key.js)"
+echo "    rotation : $ROTATION"
+check "rotation : nouvelle clé en tête, tous les secrets rechiffrés, 0 restant" "$(result "echo '$ROTATION' | grep -q '\"remainingUnderOtherKey\":0' && [ \$(db_app \"SELECT count(*) FROM totp_credentials WHERE secret NOT LIKE 'v1:preuve:%'\") = 0 ]")"
+login "$A" "$ALICE" "$PASSWORD" > /dev/null
+check "après rotation : alice se connecte avec son code TOTP" "$(result "[ \$(status_of -b '$A' --data \"code=\$(totp_code '$ALICE_SECRET' 30)\" '$BASE/2fa/challenge') = 303 ] && [ \$(status_of -b '$A' '$BASE/') = 200 ]")"
+check "après rotation : bob retrouve le même secret" "$(result "[ -n '$BOB_SECRET' ] && [ \"\$(setup_secret '$B')\" = '$BOB_SECRET' ]")"
+ENCRYPTION_KEYS="$PROOF_KEY" docker compose up -d --no-deps app > /dev/null 2>&1
+wait_ready
+check "ancienne clé retirée : l'app déchiffre avec la seule nouvelle clé" "$(result "[ -n '$BOB_SECRET' ] && [ \"\$(setup_secret '$B')\" = '$BOB_SECRET' ]")"
+restore_keys
+wait_ready
+check "rotation inverse vers la clé de .env : tous les secrets sous $KEY_ID" "$(result "[ \$(db_app \"SELECT count(*) FROM totp_credentials WHERE secret NOT LIKE 'v1:$KEY_ID:%'\") = 0 ] && [ \"\$(setup_secret '$B')\" = '$BOB_SECRET' ]")"
+
+echo "Page de confidentialité"
+curl -s -o "$WORK/privacy.html" -D "$WORK/privacy.headers" -w '%{http_code}' "$BASE/confidentialite" > "$WORK/privacy.code"
+check "/confidentialite accessible sans compte (200)" "$(result "[ \$(cat '$WORK/privacy.code') = 200 ]")"
+check "finalités, bases légales, durées, droits, contact" "$(result "grep -q 'Finalité' '$WORK/privacy.html' && grep -q 'Base légale' '$WORK/privacy.html' && grep -q 'Durée de conservation' '$WORK/privacy.html' && grep -q 'Vos droits' '$WORK/privacy.html' && grep -q 'href=\"mailto:' '$WORK/privacy.html'")"
+check "durées issues du code : 30 min d'inactivité, 8 h max, 15 min" "$(result "grep -q '30 minutes d.inactivité, 8 heures' '$WORK/privacy.html' && grep -q '15 minutes, en mémoire' '$WORK/privacy.html'")"
+check "lien dans le pied de page et à l'inscription" "$(result "curl -s '$BASE/login' | grep -q 'href=\"/confidentialite\"' && curl -s '$BASE/register' | grep -c 'href=\"/confidentialite\"' | grep -qx 2")"
+check "mêmes en-têtes de sécurité (CSP) que le reste du site" "$(result "grep -qi \"^content-security-policy: default-src 'none'\" '$WORK/privacy.headers'")"
+
+LOG_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "Limitation des tentatives"
 for i in 1 2 3 4 5; do login "$WORK/x.jar" "$BOB" "mauvais-$i" > /dev/null; done
 check "par compte : après 5 échecs, même le bon mot de passe → 429" "$(result "[ \$(login '$WORK/x.jar' '$BOB' '$PASSWORD') = 429 ]")"
@@ -291,17 +374,51 @@ while [ $i -lt 25 ]; do
 done
 check "par IP : 429 une fois 20 échecs cumulés, sur des comptes tous différents" "$(result "[ '$CODE' = 429 ]")"
 
+echo "Journalisation et alerte (A09)"
+status_of -b "$A" "$BASE/admin" > /dev/null
+status_of -b "$C" "$BASE/admin" > /dev/null
+status_of -b "$A" -H "Origin: https://evil.example" --data "title=x" "$BASE/notes" > /dev/null
+sleep 1
+docker compose logs app --no-log-prefix --since "$LOG_SINCE" > "$WORK/app.log" 2>&1
+check "connexion échouée journalisée : événement, compte pseudonymisé, IP" "$(result "grep -q '\"event\":\"auth.login_failed\",\"account\":\"[0-9a-f]\\{16\\}\",\"ip\":' '$WORK/app.log'")"
+check "403 journalisé avec sa raison : utilisateur → /admin (role.admin_required)" "$(result "grep '\"event\":\"access.denied\"' '$WORK/app.log' | grep -q '\"reason\":\"role.admin_required\"'")"
+check "403 journalisé avec sa raison : POST depuis une autre origine (csrf.foreign_origin)" "$(result "grep '\"event\":\"access.denied\"' '$WORK/app.log' | grep -q '\"reason\":\"csrf.foreign_origin\"'")"
+check "action admin journalisée : qui (adminId), quoi, résultat" "$(result "grep '\"event\":\"admin.action\"' '$WORK/app.log' | grep -q '\"path\":\"/admin\",\"status\":200'")"
+check "alerte : 10 échecs de connexion en 60 s → niveau alert" "$(result "grep '\"level\":\"alert\"' '$WORK/app.log' | grep -q '\"event\":\"security.alert.login_failures\",\"failures\":10,\"threshold\":10,\"windowSeconds\":60'")"
+check "une seule alerte par minute malgré plus de 20 échecs" "$(result "[ \$(grep -c 'security.alert.login_failures' '$WORK/app.log') = 1 ] && [ \$(grep -c 'auth.login_failed' '$WORK/app.log') -ge 20 ]")"
+check "aucun mot de passe dans les journaux (ni le bon, ni les faux)" "$(result "! grep -qF '$PASSWORD' '$WORK/app.log' && ! grep -q 'mauvais' '$WORK/app.log'")"
+check "aucun e-mail dans les journaux" "$(result "! grep -q '@' '$WORK/app.log'")"
+check "aucun jeton de session dans les journaux" "$(result "T=\$(session_token '$A'); [ -n \"\$T\" ] && ! grep -qF \"\$T\" '$WORK/app.log'")"
+
 echo "Erreurs"
 curl -s -o "$WORK/404.html" -b "$C" "$BASE/n-existe-pas"
 check "404 : page générique" "$(result "grep -q 'Cette page n.*existe pas' '$WORK/404.html'")"
 check "mode debug coupé (NODE_ENV=production)" "$(result "docker compose exec -T app printenv NODE_ENV | grep -qx production")"
+CUT_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker compose stop db >/dev/null 2>&1
 curl -s -o "$WORK/500.html" -w '%{http_code}' -b "$C" "$BASE/" > "$WORK/500.code"
+# Base coupée : la session ne peut plus être vérifiée. Chaque route protégée doit rester fermée,
+# même pour un admin avec une session valide, et ne rien laisser fuiter.
+: > "$WORK/cut.codes"
+for route in /admin /account /files /notes/1 /2fa/setup; do
+  printf '%s %s\n' "$route" "$(curl -s -o "$WORK/cut.html" -w '%{http_code}' -b "$C" "$BASE$route")" >> "$WORK/cut.codes"
+  cat "$WORK/cut.html" >> "$WORK/cut.all.html"
+done
+printf 'POST/notes %s\n' "$(curl -s -o /dev/null -w '%{http_code}' -b "$C" -H "Origin: $BASE" --data "title=fuite&body=x" "$BASE/notes")" >> "$WORK/cut.codes"
+printf 'anonyme/admin %s\n' "$(status_of "$BASE/admin")" >> "$WORK/cut.codes"
+echo "    base coupée : $(tr '\n' ' ' < "$WORK/cut.codes")"
 docker compose start db >/dev/null 2>&1
 check "base coupée : 500 avec message neutre" "$(result "[ \$(cat '$WORK/500.code') = 500 ] && grep -q 'Une erreur est survenue' '$WORK/500.html'")"
 check "aucune trace technique dans la page" "$(result "! grep -qiE 'ECONNREFUSED|ENOTFOUND|at .*\\.js|node_modules|stack' '$WORK/500.html'")"
 REF="$(grep -oE '<code>[0-9a-f]{8}</code>' "$WORK/500.html" | sed 's/<[^>]*>//g')"
 check "détail journalisé côté serveur (référence $REF)" "$(result "docker compose logs app | grep '$REF' | grep -q stack")"
+check "base coupée : admin avec session valide → aucune route protégée ne répond 200 ni 3xx" "$(result "! grep -vE ' 500\$' '$WORK/cut.codes' | grep -v '^anonyme' | grep -q . ")"
+check "base coupée : anonyme → /admin redirigé vers /login (303), jamais ouvert" "$(result "grep -qx 'anonyme/admin 303' '$WORK/cut.codes'")"
+check "base coupée : pages d'erreur génériques, aucun nom de table ni pile" "$(result "grep -q 'Une erreur est survenue' '$WORK/cut.all.html' && ! grep -qiE 'ECONNREFUSED|getaddrinfo|users|sessions|at .*\\.js|stack' '$WORK/cut.all.html'")"
+check "base coupée : chaque 500 journalisé avec sa référence et sa pile" "$(result "[ \$(docker compose logs app --no-log-prefix --since '$CUT_SINCE' | grep '\"level\":\"error\"' | grep -c '\"reference\":\"[0-9a-f]\\{8\\}\".*\"stack\"') -ge 7 ]")"
+wait_ready
+check "base coupée : la note POST n'a pas été créée" "$(result "[ \$(db_app \"SELECT count(*) FROM notes WHERE title = 'fuite'\") = 0 ]")"
+check "base revenue : la même session admin rouvre /admin (200)" "$(result "[ \$(status_of -b '$C' '$BASE/admin') = 200 ]")"
 
 echo
 echo "Remise à zéro des compteurs de tentatives (redémarrage de l'app)…"

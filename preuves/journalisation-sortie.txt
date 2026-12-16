@@ -1,0 +1,49 @@
+$ # 10 connexions échouées (3 comptes), connexion, GET /admin et POST cross-site sans être admin, puis GET /admin en admin
+$ docker compose logs app --since <début du scénario>
+{"level":"info","time":"2026-12-16T13:14:18.438Z","event":"auth.register","account":"9013d91ad34d2d34","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.451Z","event":"auth.login_failed","account":"797b4bb5e82b01a2","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.463Z","event":"auth.login_failed","account":"1b3c2ee7eeb34c91","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.472Z","event":"auth.login_failed","account":"79a5d2bf1fb36656","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.481Z","event":"auth.login_failed","account":"797b4bb5e82b01a2","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.490Z","event":"auth.login_failed","account":"1b3c2ee7eeb34c91","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.498Z","event":"auth.login_failed","account":"79a5d2bf1fb36656","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.507Z","event":"auth.login_failed","account":"797b4bb5e82b01a2","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.516Z","event":"auth.login_failed","account":"1b3c2ee7eeb34c91","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.525Z","event":"auth.login_failed","account":"79a5d2bf1fb36656","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.534Z","event":"auth.login_failed","account":"797b4bb5e82b01a2","ip":"192.168.97.1"}
+{"level":"alert","time":"2026-12-16T13:14:18.535Z","event":"security.alert.login_failures","failures":10,"threshold":10,"windowSeconds":60,"distinctIps":1,"ips":["192.168.97.1"],"byEvent":{"auth.login_failed":10}}
+{"level":"info","time":"2026-12-16T13:14:18.561Z","event":"auth.login","userId":91,"ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.574Z","event":"access.denied","status":403,"method":"GET","path":"/admin","userId":91,"reason":"role.admin_required","ip":"192.168.97.1"}
+{"level":"warn","time":"2026-12-16T13:14:18.582Z","event":"access.denied","status":403,"method":"POST","path":"/notes","userId":null,"reason":"csrf.foreign_origin","ip":"192.168.97.1"}
+{"level":"info","time":"2026-12-16T13:14:18.709Z","event":"admin.action","adminId":91,"method":"GET","path":"/admin","status":200,"ip":"192.168.97.1"}
+
+$ # aucune donnée sensible : occurrences dans ces journaux
+mots de passe (bon et faux) : 0
+e-mails (caractère @)       : 0
+jeton de session            : 0
+
+$ # alerte envoyée au webhook (test avec ALERT_WEBHOOK_URL pointant vers un récepteur local)
+{"text":"🚨 Rempart : 10 échecs de connexion en 60 s (seuil 10, 1 IP distincte(s)). Détail dans les journaux à 2026-12-16T13:12:55.964Z.","content":"🚨 Rempart : 10 échecs de connexion en 60 s (seuil 10, 1 IP distincte(s)). Détail dans les journaux à 2026-12-16T13:12:55.964Z."}
+
+$ ./src/scripts/proofs.sh   # section A09
+Journalisation et alerte (A09)
+  ✔ connexion échouée journalisée : événement, compte pseudonymisé, IP
+  ✔ 403 journalisé avec sa raison : utilisateur → /admin (role.admin_required)
+  ✔ 403 journalisé avec sa raison : POST depuis une autre origine (csrf.foreign_origin)
+  ✔ action admin journalisée : qui (adminId), quoi, résultat
+  ✔ alerte : 10 échecs de connexion en 60 s → niveau alert
+  ✔ une seule alerte par minute malgré plus de 20 échecs
+  ✔ aucun mot de passe dans les journaux (ni le bon, ni les faux)
+  ✔ aucun e-mail dans les journaux
+  ✔ aucun jeton de session dans les journaux
+
+$ npm test   # tests unitaires du journal et de l alerte
+✔ sanitize masque mots de passe, jetons, cookies et codes, même imbriqués (1.11325ms)
+✔ l'e-mail est remplacé par un pseudonyme stable, même dans un texte libre (1.046458ms)
+✔ log écrit une seule ligne JSON, sans secret, et neutralise les sauts de ligne (1.3405ms)
+✔ alerte : 10 échecs en 60 s déclenchent une seule alerte, 9 non (0.223916ms)
+✔ alerte : 10 échecs étalés sur plus d'une minute ne déclenchent rien (0.096208ms)
+ℹ pass 13
+ℹ fail 0
+
+# 16/12/2026 14:14:20

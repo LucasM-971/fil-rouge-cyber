@@ -1,3 +1,9 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   proxy:
     image: caddy:2.8-alpine
@@ -10,6 +16,7 @@ services:
       - caddy-data:/data
     depends_on:
       - app
+    logging: *logging
     restart: unless-stopped
 
   app:
@@ -21,6 +28,11 @@ services:
       DB_USER: ${APP_DB_USER}
       DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD manquant dans .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?ENCRYPTION_KEYS manquant dans .env}
+      # Alerte : N échecs de connexion en X secondes ; webhook facultatif (Slack, Discord…)
+      ALERT_LOGIN_FAILURES: ${ALERT_LOGIN_FAILURES:-10}
+      ALERT_WINDOW_SECONDS: ${ALERT_WINDOW_SECONDS:-60}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
       - ./src:/app/src:ro
       - ./public:/app/public:ro
@@ -35,13 +47,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    logging: *logging
     restart: unless-stopped
 
   db:
     image: postgres:17-alpine
-    env_file: .env
+    # Liste explicite (pas d'env_file) : la clé de chiffrement n'entre jamais dans le conteneur de la base.
     environment:
+      POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      POSTGRES_DB: ${POSTGRES_DB}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD manquant dans .env}
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -50,6 +67,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    logging: *logging
     restart: unless-stopped
 
 volumes:

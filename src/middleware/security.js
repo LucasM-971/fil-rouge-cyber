@@ -12,6 +12,7 @@ const CONTENT_SECURITY_POLICY = [
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+// Ajoute les en-têtes de sécurité HTTP (CSP, anti-clickjacking, nosniff…) à chaque réponse.
 function securityHeaders(req, res, next) {
   res.set({
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
@@ -25,14 +26,15 @@ function securityHeaders(req, res, next) {
   next();
 }
 
+// Protection CSRF : refuse les requêtes modifiantes (POST…) venant d'un autre site.
 function sameOriginOnly(req, res, next) {
   if (SAFE_METHODS.has(req.method)) return next();
 
   const site = req.get("Sec-Fetch-Site");
-  if (site && site !== "same-origin" && site !== "none") return next(httpError(403));
+  if (site && site !== "same-origin" && site !== "none") return next(httpError(403, "csrf.cross_site"));
 
   const origin = req.get("Origin");
-  if (origin && origin !== `${req.protocol}://${req.get("Host")}`) return next(httpError(403));
+  if (origin && origin !== `${req.protocol}://${req.get("Host")}`) return next(httpError(403, "csrf.foreign_origin"));
 
   next();
 }

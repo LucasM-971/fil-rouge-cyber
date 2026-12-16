@@ -1,0 +1,24 @@
+Chiffrement au repos (secret 2FA, AES-256-GCM)
+    secret affiché à alice : NDR56N…   en base : v1:k1:YzljFxZIZtTl3Xks:7OMppHjNKN9V7MCVM…
+  ✔ en base, le secret est chiffré (v1:k1:nonce:chiffré), jamais en clair
+  ✔ aucun secret en clair dans toute la table
+  ✔ un nonce unique par valeur (aucun nonce répété dans la table)
+  ✔ déchiffrement : alice active la 2FA avec son code TOTP
+  ✔ chiffré d'alice recopié sur la ligne de bob : rejeté (AAD), secret non divulgué
+  ✔ clé absente du code et du dépôt : ENCRYPTION_KEYS vide dans .env.example
+  ✔ clé transmise à l'app uniquement, jamais au conteneur de la base
+  ✔ Compose refuse de démarrer sans clé
+  ✔ l'app refuse de démarrer avec une clé trop courte
+    rotation : {"activeKey":"preuve","dryRun":false,"current":0,"rotated":8,"migrated":0,"changed":0,"errors":0,"remainingUnderOtherKey":0}
+  ✔ rotation : nouvelle clé en tête, tous les secrets rechiffrés, 0 restant
+  ✔ après rotation : alice se connecte avec son code TOTP
+  ✔ après rotation : bob retrouve le même secret
+  ✔ ancienne clé retirée : l'app déchiffre avec la seule nouvelle clé
+  ✔ rotation inverse vers la clé de .env : tous les secrets sous k1
+Page de confidentialité
+  ✔ /confidentialite accessible sans compte (200)
+  ✔ finalités, bases légales, durées, droits, contact
+  ✔ durées issues du code : 30 min d'inactivité, 8 h max, 15 min
+  ✔ lien dans le pied de page et à l'inscription
+  ✔ mêmes en-têtes de sécurité (CSP) que le reste du site
+Total du script : 120 réussi(s), 0 échoué(s)

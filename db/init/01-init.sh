@@ -71,7 +71,7 @@ GRANT SELECT, INSERT, DELETE ON files TO :"app_user";
 
 CREATE TABLE totp_credentials (
   user_id      integer PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-  secret       text NOT NULL,
+  secret       text NOT NULL CHECK (secret LIKE 'v1:%'),
   enabled      boolean NOT NULL DEFAULT false,
   last_counter bigint,
   created_at   timestamptz NOT NULL DEFAULT now()

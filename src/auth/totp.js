@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 
 const STEP_SECONDS = 30;
 
+// Encode des octets en Base32 (format des secrets lus par les applis authentificatrices).
 function base32Encode(buffer) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = 0;
@@ -19,6 +20,7 @@ function base32Encode(buffer) {
   return output;
 }
 
+// Décode une chaîne Base32 en octets.
 function base32Decode(value) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const input = String(value).toUpperCase().replace(/[^A-Z2-7]/g, "");
@@ -38,10 +40,12 @@ function base32Decode(value) {
   return Buffer.from(bytes);
 }
 
+// Génère un secret TOTP aléatoire de 160 bits.
 function generateSecret() {
   return base32Encode(crypto.randomBytes(20));
 }
 
+// Calcule le code HOTP à 6 chiffres pour un compteur donné (RFC 4226).
 function hotp(secret, counter) {
   const buffer = Buffer.alloc(8);
   for (let i = 7; i >= 0; i--) {
@@ -57,6 +61,7 @@ function hotp(secret, counter) {
   return String(code % 1000000).padStart(6, "0");
 }
 
+// Vérifie un code TOTP avec une tolérance de ±1 pas de 30 s ; renvoie le compteur valide ou null.
 function verifyTotp(secret, value, now = Date.now(), window = 1) {
   const candidate = typeof value === "string" ? value.replace(/\s/g, "") : "";
   if (!/^\d{6}$/.test(candidate)) return null;
@@ -70,11 +75,13 @@ function verifyTotp(secret, value, now = Date.now(), window = 1) {
   return null;
 }
 
+// Construit l'URI otpauth:// affichée en QR code pour configurer l'application.
 function provisioningUri(secret, email, issuer = "Rempart") {
   const params = new URLSearchParams({ secret, issuer, algorithm: "SHA1", digits: "6", period: String(STEP_SECONDS) });
   return `otpauth://totp/${encodeURIComponent(`${issuer}:${email}`)}?${params.toString()}`;
 }
 
+// Génère des codes de secours aléatoires au format XXXXX-XXXXX.
 function generateBackupCodes(count = 10) {
   return Array.from({ length: count }, () => {
     const bytes = crypto.randomBytes(5);

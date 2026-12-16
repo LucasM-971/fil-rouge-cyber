@@ -306,3 +306,25 @@ dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.legal section {
+  margin-top: 2rem;
+}
+
+.legal ul {
+  padding-left: 1.25rem;
+}
+
+.legal li + li {
+  margin-top: 0.35rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin-bottom: 1rem;
+}
+
+.legal th:nth-child(2),
+.legal td:nth-child(2) {
+  display: table-cell;
+}

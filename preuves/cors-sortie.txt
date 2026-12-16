@@ -1,0 +1,15 @@
+$ curl -sI -H 'Origin: https://evil.example' https://localhost:8443/login | grep -i '^access-control-' || echo 'aucun en-tête Access-Control-*'
+aucun en-tête Access-Control-*
+
+$ curl -sI -H 'Origin: null' https://localhost:8443/login | grep -i '^access-control-' || echo 'aucun en-tête Access-Control-*'
+aucun en-tête Access-Control-*
+
+$ curl -si -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: POST' https://localhost:8443/notes
+HTTP/2 401 
+aucun en-tête Access-Control-*
+
+$ grep -rniE 'cors|access-control' src/server.js src/middleware src/routes Caddyfile package.json
+(aucun résultat)
+
+# Console navigateur (fetch depuis http://127.0.0.1:8765) :
+Access to fetch at 'https://localhost:8443/login' from origin 'http://127.0.0.1:8765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.

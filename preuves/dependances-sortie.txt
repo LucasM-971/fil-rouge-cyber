@@ -1,0 +1,46 @@
+$ npm audit --audit-level=high
+found 0 vulnerabilities
+exit code (npm audit): 0
+
+$ npm audit signatures
+audited 144 packages in 0s
+144 packages have verified registry signatures
+9 packages have verified attestations
+
+$ npm ls --depth=0
++-- argon2@0.45.2
++-- ejs@3.1.10
++-- express@5.3.0
++-- multer@2.5.0
++-- pg@8.23.1
+`-- qrcode@1.5.4
+
+
+$ node -p "require(\"./package.json\").dependencies"
+{
+  argon2: '0.45.2',
+  ejs: '3.1.10',
+  express: '5.3.0',
+  multer: '2.5.0',
+  pg: '8.23.1',
+  qrcode: '1.5.4'
+}
+
+$ cat .npmrc | grep -v "^#"
+save-exact=true
+engine-strict=true
+
+$ git ls-files package-lock.json
+package-lock.json
+
+$ # lockfile : version, nombre de paquets, hash integrity, origine
+lockfileVersion 3 · 144 paquets
+sans hash integrity : 0
+hors registry.npmjs.org : 0
+
+$ npm outdated
+Package  Current  Wanted  Latest  Location             Depended by
+argon2    0.45.2  0.45.2  0.45.3  node_modules/argon2  rempart
+ejs       3.1.10  3.1.10   7.0.2  node_modules/ejs     rempart
+
+# 16/12/2026 11:44:44

@@ -1,5 +1,6 @@
 const { query } = require("../config/db");
 
+// Liste les 200 derniers utilisateurs avec leur nombre de notes, fichiers et sessions actives.
 async function listUsers() {
   const { rows } = await query(
     `SELECT u.id, u.email, u.role, u.created_at,

@@ -12,10 +12,12 @@ const ALLOWED_TYPES = [
   { mime: "application/pdf", extensions: [".pdf"], signature: PDF },
 ];
 
+// Identifie le type réel du fichier d'après ses premiers octets (signature), pas d'après son nom.
 function detectType(buffer) {
   return ALLOWED_TYPES.find((type) => buffer.subarray(0, type.signature.length).equals(type.signature)) || null;
 }
 
+// Vérifie qu'un fichier reçu est non vide et que son contenu correspond à son extension autorisée.
 function checkFile(file) {
   if (!file || file.size === 0) {
     return { ok: false, reason: "Aucun fichier reçu." };
@@ -31,6 +33,7 @@ function checkFile(file) {
   return { ok: true, type };
 }
 
+// Nettoie le nom d'origine du fichier (pas de chemin, caractères sûrs, 100 caractères max).
 function safeName(originalName) {
   const base = path.basename(originalName).normalize("NFC");
   const cleaned = base.replace(/[^\p{L}\p{N}._ -]/gu, "_").replace(/^\.+/, "");

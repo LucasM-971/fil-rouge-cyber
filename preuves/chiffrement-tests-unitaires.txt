@@ -1,0 +1,10 @@
+✔ chiffre puis déchiffre la valeur d'origine, sans la laisser en clair (2.747417ms)
+✔ un nonce unique par valeur : la même donnée chiffrée deux fois donne deux résultats différents (7.340209ms)
+✔ refuse un chiffré modifié (tag GCM invalide) (0.296625ms)
+✔ refuse un chiffré recopié sur la ligne d'un autre utilisateur (AAD) (0.086625ms)
+✔ rotation : la nouvelle clé chiffre, l'ancienne déchiffre encore (0.199959ms)
+✔ refuse de démarrer sans clé ou avec une clé de mauvaise taille (0.098084ms)
+✔ checkFile refuse les fichiers dont le contenu ne correspond pas à l'extension (0.467125ms)
+✔ safeName supprime les séparateurs de chemin et conserve une extension (0.372666ms)
+ℹ pass 8
+ℹ fail 0

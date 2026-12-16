@@ -1,0 +1,25 @@
+$ docker compose stop db
+$ curl -b <session admin valide> https://localhost:8443/admin
+HTTP 500
+cache-control: no-store
+$ curl -b <session admin> /account → HTTP 500
+$ curl -b <session admin> /files → HTTP 500
+$ curl -b <session admin> /notes/1 → HTTP 500
+$ curl -b <session admin> /2fa/setup → HTTP 500
+$ docker compose logs app | grep 9336c5e3
+{"level":"error","time":"2026-12-16T15:08:24.285Z","reference":"9336c5e3","status":500,"method":"GET","path":"/admin","userId":null,"message":"getaddrinfo ENOTFOUND db","stack":"Error: getaddrinfo ENOTFOUND db\n    at /app/node_modules/pg-pool/inde…"}
+$ docker compose start db
+$ curl -b <même session> https://localhost:8443/admin
+HTTP 200
+
+# page servie pendant la coupure (extrait de <main>) :
+  <main>
+<section class="panel" aria-labelledby="error-title">
+  <h1 id="error-title">Erreur</h1>
+  <p>Une erreur est survenue. Réessayez plus tard.</p>
+    <p class="muted">Référence : <code>9336c5e3</code></p>
+  <p><a href="/">Retour à l'accueil</a></p>
+</section>
+  </main>
+
+# 16/12/2026 16:08:52

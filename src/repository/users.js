@@ -1,5 +1,6 @@
 const { query } = require("../config/db");
 
+// Renvoie un utilisateur par e-mail, avec son hash de mot de passe et l'état de sa 2FA.
 async function findByEmail(email) {
   const { rows } = await query(
     `SELECT u.id, u.email, u.role, u.password_hash, c.enabled AS totp_enabled
@@ -11,11 +12,13 @@ async function findByEmail(email) {
   return rows[0] || null;
 }
 
+// Renvoie le hash du mot de passe d'un utilisateur.
 async function findPasswordHash(id) {
   const { rows } = await query("SELECT password_hash FROM users WHERE id = $1", [id]);
   return rows[0]?.password_hash || null;
 }
 
+// Crée un compte ; ne fait rien si l'e-mail existe déjà (pas d'énumération de comptes).
 async function create(email, passwordHash) {
   return query(
     "INSERT INTO users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING",
@@ -23,6 +26,7 @@ async function create(email, passwordHash) {
   );
 }
 
+// Renvoie le résumé du compte : e-mail, date de création, nombre de notes et fichiers.
 async function findAccount(id) {
   const { rows } = await query(
     `SELECT u.email, u.created_at,
@@ -35,6 +39,7 @@ async function findAccount(id) {
   return rows[0] || null;
 }
 
+// Supprime le compte (et ses données en cascade) et renvoie les ids des fichiers à effacer du disque.
 async function remove(id) {
   const { rows } = await query(
     `WITH owned AS (SELECT id FROM files WHERE owner_id = $1),

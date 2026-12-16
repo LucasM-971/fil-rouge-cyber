@@ -1,0 +1,30 @@
+1. Audit des dépendances : zéro vulnérabilité haute ou critique
+$ npm audit --audit-level=high
+found 0 vulnerabilities
+exit code (npm audit): 0
+$ npm audit --json  # metadata.vulnerabilities, par sévérité
+info: 0  low: 0  moderate: 0  high: 0  critical: 0  total: 0
+$ npm audit signatures
+144 packages have verified registry signatures
+
+2. Justification écrite pour chaque exception
+Aucune exception : 0 vulnérabilité haute ou critique (et 0 au total).
+Corrigé avant : cross-spawn 7.0.6 (critical, via argon2 > cross-env) -> 7.1.2 par npm audit fix.
+
+3. Le lockfile commité, les versions épinglées
+$ git ls-files package-lock.json && git log --oneline -1 -- package-lock.json
+package-lock.json
+e2b8194 Projet Rempart
+$ node -p "require(\"./package.json\").dependencies"
+{"argon2":"0.45.2","ejs":"3.1.10","express":"5.3.0","multer":"2.5.0","pg":"8.23.1","qrcode":"1.5.4"}
+$ grep -v "^#" .npmrc
+save-exact=true
+engine-strict=true
+$ # lockfile : paquets, hash integrity, origine
+lockfileVersion 3 · 144 paquets · sans integrity : 0 · hors registry.npmjs.org : 0
+$ npm ci --dry-run  # le lockfile correspond à package.json
+
+up to date in 115ms
+exit code (npm ci): 0
+
+# 16/12/2026 14:08:06
