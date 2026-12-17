@@ -18,6 +18,7 @@
     <p class="alert" role="alert"><%= error %></p>
   <% } %>
   <form class="stack" method="post" action="/account/delete">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
     <label for="password">Mot de passe</label>
     <input id="password" name="password" type="password" required maxlength="128" autocomplete="current-password">
     <label for="confirmation">Tapez <strong><%= confirmation %></strong> pour confirmer</label>

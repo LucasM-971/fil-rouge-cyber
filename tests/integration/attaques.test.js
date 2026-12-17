@@ -1,11 +1,12 @@
 const { test, before } = require("node:test");
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHmac } = require("node:crypto");
 
 const BASE = process.env.BASE_URL || "https://localhost:8443";
 const PASSWORD = "phrase-de-passe-de-test";
 
 let cookie;
+let csrf;
 
 function form(fields) {
   return new URLSearchParams(fields);
@@ -15,7 +16,7 @@ async function request(path, options = {}) {
   return fetch(`${BASE}${path}`, {
     redirect: "manual",
     ...options,
-    headers: { ...(cookie && { Cookie: cookie }), ...options.headers },
+    headers: { ...(cookie && { Cookie: cookie, "X-CSRF-Token": csrf }), ...options.headers },
   });
 }
 
@@ -26,6 +27,18 @@ before(async () => {
   const login = await request("/login", { method: "POST", body: form({ email, password: PASSWORD }) });
   assert.equal(login.status, 303, "la connexion du compte de test doit réussir");
   cookie = login.headers.get("set-cookie").split(";")[0];
+  assert.match(cookie, /^__Host-rempart_sid=/, "cookie de session préfixé __Host-");
+  // Même dérivation que l'app : HMAC-SHA256(clé = jeton de session, "csrf").
+  csrf = createHmac("sha256", cookie.split("=")[1]).update("csrf").digest("base64url");
+});
+
+test("CSRF : un POST connecté sans jeton (ou avec un faux) est refusé", async () => {
+  for (const token of [undefined, "faux"]) {
+    const headers = { Cookie: cookie };
+    if (token) headers["X-CSRF-Token"] = token;
+    const response = await fetch(`${BASE}/notes`, { method: "POST", redirect: "manual", headers, body: form({ title: "csrf" }) });
+    assert.equal(response.status, 403);
+  }
 });
 
 test("injection SQL : ' OR '1'='1 dans la recherche ne renvoie aucune note", async () => {

@@ -27,6 +27,7 @@
     </nav>
     <% if (locals.user) { %>
       <form class="account" method="post" action="/logout">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
         <span class="muted"><%= locals.user.email %></span>
         <button class="secondary" type="submit">Déconnexion</button>
       </form>

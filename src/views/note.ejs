@@ -19,7 +19,8 @@
   <% if (error) { %>
     <p class="alert" role="alert"><%= error %></p>
   <% } %>
-  <form class="stack" method="post" action="/notes/<%= note.id %>">
+  <form class="stack" method="post" action="/notes/<%= note.id %>
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">">
     <label for="title">Titre</label>
     <input id="title" name="title" type="text" required maxlength="120" value="<%= form.title %>">
     <label for="body">Contenu</label>
@@ -30,7 +31,8 @@
 
 <section class="panel" aria-labelledby="delete-title">
   <h2 id="delete-title">Supprimer</h2>
-  <form method="post" action="/notes/<%= note.id %>/delete">
+  <form method="post" action="/notes/<%= note.id %>
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">/delete">
     <button class="danger" type="submit">Supprimer la note</button>
   </form>
 </section>

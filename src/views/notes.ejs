@@ -7,6 +7,7 @@
     <p class="alert" role="alert"><%= error %></p>
   <% } %>
   <form class="stack" method="post" action="/notes">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
     <label for="title">Titre</label>
     <input id="title" name="title" type="text" required maxlength="120" value="<%= form.title %>">
     <label for="body">Contenu</label>

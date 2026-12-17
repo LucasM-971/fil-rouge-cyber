@@ -31,8 +31,27 @@ restore_keys() {
 
 trap 'restore_keys; rm -rf "$WORK"' EXIT
 
+# Jeton CSRF d'une session : HMAC-SHA256(clé = jeton de session, "csrf"), en base64url (comme l'app).
+csrf_of_jar() {
+  tok="$(awk '$6 == "__Host-rempart_sid" { print $7 }' "$1" 2>/dev/null)"
+  [ -n "$tok" ] || return 0
+  printf csrf | openssl dgst -sha256 -hmac "$tok" -binary | openssl base64 -A | tr '+/' '-_' | tr -d '='
+}
+
+# Ajoute le jeton CSRF de la session quand un cookie jar est passé avec -b (comme le ferait le formulaire).
 curl() {
-  command curl --cacert "$CA" "$@"
+  jar=""
+  prev=""
+  for arg in "$@"; do
+    [ "$prev" = "-b" ] && [ -f "$arg" ] && jar="$arg"
+    prev="$arg"
+  done
+  token="$([ -n "$jar" ] && csrf_of_jar "$jar")"
+  if [ -n "$token" ]; then
+    command curl --cacert "$CA" -H "X-CSRF-Token: $token" "$@"
+  else
+    command curl --cacert "$CA" "$@"
+  fi
 }
 
 check() {
@@ -68,7 +87,7 @@ login() {
 }
 
 session_token() {
-  awk '$6 == "rempart_sid" { print $7 }' "$1"
+  awk '$6 == "__Host-rempart_sid" { print $7 }' "$1"
 }
 
 alert_of() {
@@ -220,8 +239,9 @@ check "aucun mot de passe en clair en base" "$(result "[ \$(db_app \"SELECT coun
 check "aucun mot de passe en clair dans les logs" "$(result "! docker compose logs app 2>&1 | grep -q '$PASSWORD'")"
 
 echo "Authentification"
-check "mot de passe de 5 caractères refusé" "$(result "[ \$(register 'court-$RUN@test.local' 'cinq5') = 400 ]")"
-check "6 minuscules acceptées (longueur, pas de règle de complexité)" "$(result "[ \$(register 'long-$RUN@test.local' 'abcdef') = 303 ]")"
+check "mot de passe trivial de 6 caractères refusé (aaaaaa, constat C1)" "$(result "[ \$(register 'court-$RUN@test.local' 'aaaaaa') = 400 ]")"
+check "mot de passe courant refusé (password1234)" "$(result "[ \$(register 'courant-$RUN@test.local' 'password1234') = 400 ]")"
+check "phrase de passe de 12+ caractères acceptée" "$(result "[ \$(register 'long-$RUN@test.local' 'cheval-pile-agrafe') = 303 ]")"
 register "$ALICE" "autre-mot-de-passe" > "$WORK/dup.code"
 cp "$WORK/register.html" "$WORK/dup.html"
 register "nouveau-$RUN@test.local" "autre-mot-de-passe" > "$WORK/new.code"
@@ -236,23 +256,23 @@ check "connexion : même statut et même message (e-mail inconnu / mauvais mot d
 
 echo "Sessions"
 login "$WORK/s.jar" "$ALICE" "$PASSWORD" > /dev/null
-COOKIE="$(grep -i '^set-cookie: rempart_sid' "$WORK/login.headers")"
+COOKIE="$(grep -i '^set-cookie: __Host-rempart_sid' "$WORK/login.headers")"
 echo "    $(echo "$COOKIE" | tr -d '\r' | sed -E 's/rempart_sid=[^;]+/rempart_sid=…/')"
 check "cookie HttpOnly" "$(result "echo '$COOKIE' | grep -qi 'httponly'")"
 check "cookie Secure" "$(result "echo '$COOKIE' | grep -qi 'secure'")"
 check "cookie SameSite=Lax" "$(result "echo '$COOKIE' | grep -qi 'samesite=lax'")"
 check "expiration : Max-Age=28800 (8 h) + inactivité 30 min côté serveur" "$(result "echo '$COOKIE' | grep -qi 'max-age=28800'")"
-printf 'localhost\tFALSE\t/\tFALSE\t0\trempart_sid\tvaleur-imposee-par-attaquant\n' > "$WORK/fix.jar"
+printf 'localhost\tFALSE\t/\tTRUE\t0\t__Host-rempart_sid\tvaleur-imposee-par-attaquant\n' > "$WORK/fix.jar"
 login "$WORK/fix.jar" "$ALICE" "$PASSWORD" > /dev/null
 check "fixation : un identifiant imposé est remplacé à la connexion" "$(result "[ -n \"\$(session_token '$WORK/fix.jar')\" ] && [ \"\$(session_token '$WORK/fix.jar')\" != valeur-imposee-par-attaquant ]")"
 OLD="$(session_token "$WORK/s.jar")"
 login "$WORK/s.jar" "$ALICE" "$PASSWORD" > /dev/null
 NEW="$(session_token "$WORK/s.jar")"
 check "régénération : nouvel identifiant à chaque connexion" "$(result "[ '$OLD' != '$NEW' ]")"
-check "l'ancien identifiant est invalidé côté serveur" "$(result "[ \$(status_of -H 'Cookie: rempart_sid=$OLD' '$BASE/') = 303 ]")"
+check "l'ancien identifiant est invalidé côté serveur" "$(result "[ \$(status_of -H 'Cookie: __Host-rempart_sid=$OLD' '$BASE/') = 303 ]")"
 curl -s -o /dev/null -b "$WORK/s.jar" -c "$WORK/s.jar" -X POST "$BASE/logout"
 check "logout : la session est détruite en base" "$(result "[ \$(db_app \"SELECT count(*) FROM sessions WHERE id = '\$(printf %s '$NEW' | shasum -a 256 | cut -d' ' -f1)'\") = 0 ]")"
-check "logout : rejouer l'ancien cookie ne redonne pas l'accès" "$(result "[ \$(status_of -H 'Cookie: rempart_sid=$NEW' '$BASE/') = 303 ]")"
+check "logout : rejouer l'ancien cookie ne redonne pas l'accès" "$(result "[ \$(status_of -H 'Cookie: __Host-rempart_sid=$NEW' '$BASE/') = 303 ]")"
 check "l'identifiant n'est stocké que haché (SHA-256) en base" "$(result "[ \$(db_app \"SELECT count(*) FROM sessions WHERE id = '\$(session_token '$A')'\") = 0 ]")"
 
 echo "Autorisation"
@@ -264,6 +284,10 @@ check "refus par défaut : une route inconnue exige la connexion" "$(result "[ \
 check "refus par défaut : POST anonyme → 401" "$(result "[ \$(status_of -X POST '$BASE/notes') = 401 ]")"
 check "POST du même site, en-têtes d'un vrai navigateur → accepté" "$(result "[ \$(status_of -b '$A' -H 'Origin: $BASE' -H 'Sec-Fetch-Site: same-origin' --data 'title=navigateur' '$BASE/notes') = 303 ]")"
 check "Referrer-Policy n'est pas no-referrer (sinon Origin: null casse les formulaires)" "$(result "curl -sI '$BASE/login' | grep -qi '^referrer-policy: same-origin'")"
+check "cookie de session préfixé __Host- (Secure, Path=/, sans Domain)" "$(result "echo '$COOKIE' | grep -qi '^set-cookie: __Host-rempart_sid=.*path=/' && ! echo '$COOKIE' | grep -qi 'domain='")"
+check "POST connecté sans jeton CSRF → 403" "$(result "[ \$(command curl --cacert '$CA' -s -o /dev/null -w '%{http_code}' -H \"Cookie: __Host-rempart_sid=\$(session_token '$A')\" --data 'title=sans-jeton' '$BASE/notes') = 403 ]")"
+check "POST connecté avec un faux jeton CSRF → 403" "$(result "[ \$(command curl --cacert '$CA' -s -o /dev/null -w '%{http_code}' -H \"Cookie: __Host-rempart_sid=\$(session_token '$A')\" --data 'title=faux&_csrf=faux' '$BASE/notes') = 403 ]")"
+check "upload connecté sans jeton CSRF → 403" "$(result "[ \$(command curl --cacert '$CA' -s -o /dev/null -w '%{http_code}' -H \"Cookie: __Host-rempart_sid=\$(session_token '$A')\" -F 'file=@$WORK/vrai.png' '$BASE/files') = 403 ]")"
 check "POST depuis un autre site (Origin) → 403" "$(result "[ \$(status_of -b '$A' -H 'Origin: https://evil.example' --data 'title=csrf' '$BASE/notes') = 403 ]")"
 
 echo "IDOR"

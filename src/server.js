@@ -1,6 +1,6 @@
 const path = require("node:path");
 const express = require("express");
-const { securityHeaders, sameOriginOnly } = require("./middleware/security");
+const { securityHeaders, sameOriginOnly, requireCsrfToken } = require("./middleware/security");
 const { notFound, createErrorHandler, log } = require("./lib/errors");
 const { formatDate, formatSize } = require("./lib/format");
 const { loadSession } = require("./auth/session");
@@ -36,6 +36,7 @@ app.use(healthRouter);
 app.use(sameOriginOnly);
 app.use(express.urlencoded({ extended: false, limit: "16kb" }));
 app.use(loadSession);
+app.use(requireCsrfToken);
 
 app.use(legalRouter);
 app.use(authRouter);

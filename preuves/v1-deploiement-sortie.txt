@@ -2,25 +2,31 @@
 $ git ls-remote --tags origin v1.0
 854501bf7c883e95fea04fdd4254782299d050d6	refs/tags/v1.0
 3fbc36cedd61680a7f18c7db2f117434c6da90b0	refs/tags/v1.0^{}
-$ git show v1.0 --no-patch
-commit 3fbc36c · Rempart v1.0 : CI sécurité, dépendances épinglées, journalisation et alerte, fermé par défaut
+$ git log --oneline --decorate -3 origin/main
+4e82a6f (HEAD -> main, origin/main, origin/HEAD) Port HTTP réglable (HTTP_PORT, toujours sur 127.0.0.1) si 8000 est déjà pris ; preuve de déploiement v1.0
+3fbc36c (tag: v1.0) Rempart v1.0 : CI sécurité, dépendances épinglées, journalisation et alerte, fermé par défaut
+e2b8194 Projet Rempart
 $ git for-each-ref refs/tags/v1.0 --format="%(taggerdate)"
-tag créé le 16/12/2026 à 16:15:02
-$ gh run list --limit 1   # CI de sécurité sur ce commit
+tag v1.0 créé le 16/12/2026 à 16:15:02
+$ gh run list --limit 2   # CI de sécurité
+Sécurité · push · 4e82a6f · success
 Sécurité · push · 3fbc36c · success
 
 2. docker compose up suffit à tout démarrer, ports liés à 127.0.0.1
 $ docker compose up -d && docker compose ps
 SERVICE   STATUS                    PORTS
-app       Up 16 minutes (healthy)   8000/tcp
-db        Up 10 minutes (healthy)   5432/tcp
-proxy     Up 17 seconds             443/udp, 2019/tcp, 127.0.0.1:8001->80/tcp, 127.0.0.1:8443->443/tcp
+app       Up 58 minutes (healthy)   8000/tcp
+db        Up 52 minutes (healthy)   5432/tcp
+proxy     Up 41 minutes             443/udp, 2019/tcp, 127.0.0.1:8001->80/tcp, 127.0.0.1:8443->443/tcp
 $ # ports publiés (docker compose config)
 app     aucun port publié
 db      aucun port publié
 proxy   127.0.0.1:8001 -> 80, 127.0.0.1:8443 -> 443
 $ curl https://localhost:8443/health
 {"status":"ok","db":"up"}  → HTTP 200
+$ curl -I http://localhost:8001/login
+HTTP/1.1 308 Permanent Redirect
+Location: https://localhost:8443/login
 
 3. Aucun montage hors du projet, aucun mode privilégié
 $ # montages (docker compose config)
@@ -37,4 +43,4 @@ $ docker inspect   # privilèges réels des conteneurs
 /rempart-db-1 privileged=false cap_add=[] cap_drop=[]
 /rempart-proxy-1 privileged=false cap_add=[] cap_drop=[]
 
-# 16/12/2026 16:19:13
+# 16/12/2026 17:00:50

@@ -1,13 +1,16 @@
-const { randomBytes, createHash } = require("node:crypto");
+const { randomBytes, createHash, createHmac } = require("node:crypto");
 const { sessions } = require("../repository");
 
-const COOKIE_NAME = "rempart_sid";
+const SECURE = process.env.COOKIE_SECURE !== "false";
+// Préfixe __Host- : le navigateur n'accepte le cookie que s'il est Secure, en Path=/ et sans Domain
+// (aucun sous-domaine ne peut l'écraser). Sans HTTPS le préfixe serait refusé : on le retire alors.
+const COOKIE_NAME = SECURE ? "__Host-rempart_sid" : "rempart_sid";
 const IDLE_SECONDS = 30 * 60;
 const ABSOLUTE_SECONDS = 8 * 60 * 60;
 
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.COOKIE_SECURE !== "false",
+  secure: SECURE,
   sameSite: "lax",
   path: "/",
 };
@@ -15,6 +18,12 @@ const cookieOptions = {
 // Hache le jeton de session en SHA-256 : seule l'empreinte est stockée en base.
 function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+// Jeton CSRF dérivé du jeton de session (HMAC) : propre à la session, jamais stocké, et impossible
+// à calculer sans le cookie HttpOnly.
+function csrfTokenFor(sessionToken) {
+  return createHmac("sha256", sessionToken).update("csrf").digest("base64url");
 }
 
 // Lit le jeton de session dans l'en-tête Cookie de la requête.
@@ -40,6 +49,8 @@ async function loadSession(req, res, next) {
   }
 
   req.user = session;
+  req.csrfToken = csrfTokenFor(token);
+  res.locals.csrfToken = req.csrfToken;
   res.locals.user = req.user;
   res.set("Cache-Control", "no-store");
   next();
@@ -67,4 +78,4 @@ async function endSession(req, res) {
   clearSessionCookie(res);
 }
 
-module.exports = { COOKIE_NAME, IDLE_SECONDS, ABSOLUTE_SECONDS, loadSession, startSession, endSession, clearSessionCookie };
+module.exports = { COOKIE_NAME, csrfTokenFor, IDLE_SECONDS, ABSOLUTE_SECONDS, loadSession, startSession, endSession, clearSessionCookie };

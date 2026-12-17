@@ -1,3 +1,4 @@
+const { timingSafeEqual } = require("node:crypto");
 const { httpError } = require("../lib/errors");
 
 const CONTENT_SECURITY_POLICY = [
@@ -39,4 +40,23 @@ function sameOriginOnly(req, res, next) {
   next();
 }
 
-module.exports = { securityHeaders, sameOriginOnly };
+// Vrai si la requête porte le jeton CSRF de la session (champ _csrf ou en-tête X-CSRF-Token).
+function hasValidCsrfToken(req) {
+  const sent = req.body?._csrf ?? req.get("X-CSRF-Token");
+  if (typeof sent !== "string" || typeof req.csrfToken !== "string") return false;
+  const a = Buffer.from(sent);
+  const b = Buffer.from(req.csrfToken);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// Protection CSRF par jeton (en plus de SameSite et de sameOriginOnly) : toute requête modifiante
+// d'un utilisateur connecté doit porter le jeton de sa session. Le multipart est vérifié par la route
+// d'upload, une fois le corps lu.
+function requireCsrfToken(req, res, next) {
+  if (SAFE_METHODS.has(req.method) || !req.user) return next();
+  if (req.is("multipart/form-data")) return next();
+  if (!hasValidCsrfToken(req)) return next(httpError(403, "csrf.bad_token"));
+  next();
+}
+
+module.exports = { securityHeaders, sameOriginOnly, requireCsrfToken, hasValidCsrfToken };

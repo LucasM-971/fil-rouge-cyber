@@ -7,6 +7,7 @@
     <p class="alert" role="alert"><%= error %></p>
   <% } %>
   <form class="stack" method="post" action="/files" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
     <label for="file">Fichier</label>
     <input id="file" name="file" type="file" required accept="<%= accept %>" aria-describedby="file-help">
     <p id="file-help" class="muted">PNG, JPEG ou PDF · 2 Mo maximum</p>
@@ -37,7 +38,8 @@
             <td><%= formatSize(file.size) %></td>
             <td><time datetime="<%= file.created_at.toISOString() %>"><%= formatDate(file.created_at) %></time></td>
             <td>
-              <form method="post" action="/files/<%= file.id %>/delete">
+              <form method="post" action="/files/<%= file.id %>
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">/delete">
                 <button class="danger small" type="submit" aria-label="Supprimer <%= file.original_name %>">Supprimer</button>
               </form>
             </td>

@@ -2,6 +2,8 @@ const express = require("express");
 const multer = require("multer");
 const filesService = require("../services/files");
 const { MAX_SIZE, ACCEPT } = require("../middleware/upload");
+const { hasValidCsrfToken } = require("../middleware/security");
+const { httpError } = require("../lib/errors");
 
 const router = express.Router();
 
@@ -30,6 +32,7 @@ router.post("/files", (req, res, next) => {
         return await renderFiles(req, res, { status: tooLarge ? 413 : 400, error: tooLarge ? "Fichier trop volumineux (2 Mo maximum)." : "Envoi invalide." });
       }
       if (err) throw err;
+      if (!hasValidCsrfToken(req)) return next(httpError(403, "csrf.bad_token"));
 
       const result = await filesService.upload(req.user.id, req.file);
       if (!result.ok) return await renderFiles(req, res, { status: result.status, error: result.reason });

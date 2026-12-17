@@ -20,6 +20,7 @@
       </ul>
     <% } %>
     <form class="stack" method="post" action="/2fa/disable">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
       <label for="password">Mot de passe pour désactiver</label>
       <input id="password" name="password" type="password" required maxlength="128" autocomplete="current-password">
       <button class="danger" type="submit">Désactiver la 2FA</button>
@@ -33,6 +34,7 @@
       <p><strong>Clé manuelle :</strong> <code><%= secret %></code></p>
     <% } %>
     <form class="stack" method="post" action="/2fa/setup">
+    <input type="hidden" name="_csrf" value="<%= locals.csrfToken %>">
       <label for="code">Premier code à six chiffres</label>
       <input id="code" name="code" type="text" required maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" inputmode="numeric">
       <button type="submit">Activer</button>

@@ -4,7 +4,7 @@
 const crypto = require("node:crypto");
 
 // Clés dont la valeur n'est jamais écrite, quel que soit le niveau d'imbrication.
-const SECRET_KEY = /pass|confirm|token|secret|cookie|authori[sz]ation|session|otp|totp|backup|api.?key|^code$|^key$|signature/i;
+const SECRET_KEY = /pass|confirm|token|secret|cookie|authori[sz]ation|session|otp|totp|backup|api.?key|^code$|^key$|signature|csrf/i;
 // Clés de donnée personnelle remplacées par un pseudonyme.
 const PERSONAL_KEY = /^e-?mail$/i;
 // E-mail glissé dans un texte libre (message d'erreur SQL, chemin…).

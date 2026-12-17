@@ -7,7 +7,7 @@ const { startSession, endSession } = require("../auth/session");
 const limits = require("../middleware/rate-limit");
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MFA_COOKIE = "rempart_mfa";
+const MFA_COOKIE = process.env.COOKIE_SECURE !== "false" ? "__Host-rempart_mfa" : "rempart_mfa";
 const MFA_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.COOKIE_SECURE !== "false",
@@ -55,7 +55,7 @@ async function register(ip, body) {
   limits.registerByIp.hit(ip);
 
   if (!email) return { status: 400, email: "", error: "Adresse e-mail invalide." };
-  if (!isAcceptable(password)) return { status: 400, email, error: `Le mot de passe doit faire entre ${MIN_LENGTH} et ${MAX_LENGTH} caractères.` };
+  if (!isAcceptable(password)) return { status: 400, email, error: `Le mot de passe doit faire entre ${MIN_LENGTH} et ${MAX_LENGTH} caractères et ne pas être trop courant ni répétitif.` };
   if (password !== confirmation) return { status: 400, email, error: "Les deux mots de passe ne correspondent pas." };
 
   await users.create(email, await hashPassword(password));

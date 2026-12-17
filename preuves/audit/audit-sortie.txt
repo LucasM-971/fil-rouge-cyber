@@ -1,0 +1,74 @@
+
+=== Préparation : inscription et connexion d'alice et bob
+login alice : 303   login bob : 303
+note de bob = 91 ; fichier de bob = 519b88f3-ccbe-4b06-923d-0eff3537d6ba
+
+=== C5 · GET /notes/:id avec un id hors de l'entier PostgreSQL -> 500 au lieu de 404
+alice GET /notes/2147483647 : 404  (dans la plage)
+alice GET /notes/2147483648 : 500  (hors plage)
+Référence : 
+alice POST /notes/9999999999/delete : 500
+
+=== C1 · POST /register accepte un mot de passe de 6 caractères courant
+login carol / 123456 : 303  (303 = connectée)
+
+=== C3 · POST /2fa/disable : aucun plafond d'essais du mot de passe (session volée -> devinette illimitée)
+25 mauvais mots de passe : 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 401 
+le bon mot de passe ensuite : 303 -> https://localhost:8443/2fa/setup  (aucun 429)
+
+=== C4 · POST /files : aucun quota par compte
+30 envois -> 30 acceptés (2 Mo max chacun, sans limite de nombre ni de volume total)
+
+=== C6 · Sessions : déconnecter un appareil ne ferme pas les autres, aucune « déconnexion partout »
+session 1 après logout : 303 -> https://localhost:8443/login   session 2 : 200
+
+=== Ce qui résiste : accès sans session
+GET / sans cookie : 303 -> https://localhost:8443/login
+GET /notes/1 sans cookie : 303 -> https://localhost:8443/login
+GET /files sans cookie : 303 -> https://localhost:8443/login
+GET /files/519b88f3-ccbe-4b06-923d-0eff3537d6ba sans cookie : 303 -> https://localhost:8443/login
+GET /account sans cookie : 303 -> https://localhost:8443/login
+GET /2fa/setup sans cookie : 303 -> https://localhost:8443/login
+GET /admin sans cookie : 303 -> https://localhost:8443/login
+POST /notes sans cookie : 401
+
+=== Ce qui résiste : contrôle d'accès (alice sur les ressources de bob / admin)
+alice GET /notes/91 : 404
+alice POST /notes/91 (modif) : 404
+alice POST /notes/91/delete : 404
+alice GET /files/519b88f3-ccbe-4b06-923d-0eff3537d6ba : 404
+alice POST /files/519b88f3-ccbe-4b06-923d-0eff3537d6ba/delete : 404
+alice GET /admin : 403
+
+=== Ce qui résiste : injections et XSS
+recherche q=%' OR 1=1-- : notes de bob visibles ? 0
+titre <script> rendu brut ? 0 ; échappé ? 1
+login email=' OR '1'='1 : 401
+
+=== Ce qui résiste : upload
+HTML renommé .png : 415
+PDF polyglotte HTML : 303
+content-disposition: attachment; filename=poly.pdf
+content-security-policy: default-src 'none'; sandbox
+content-type: application/pdf
+x-content-type-options: nosniff
+nom ../../etc/passwd.pdf : 303
+passwd.pdf
+GET /files/../../etc/passwd : 404
+
+=== Ce qui résiste : CSRF (requête venant d'un autre site)
+POST /notes Origin evil : 403
+POST /notes Sec-Fetch-Site cross-site : 403
+
+=== Ce qui résiste : session, cookies, en-têtes
+set-cookie: rempart_sid=<masqué>; Max-Age=28800; Path=/; Expires=Thu, 17 Dec 2026 17:49:25 GMT; HttpOnly; Secure; SameSite=Lax
+content-security-policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+strict-transport-security: max-age=31536000; includeSubDomains
+x-content-type-options: nosniff
+x-frame-options: DENY
+cookie forgé : 303 -> https://localhost:8443/login
+inscription e-mail déjà pris -> 303 -> https://localhost:8443/login?registered=1 (même réponse qu'un nouveau compte)
+
+=== C2 · Verrouillage : 5 échecs bloquent le compte de la victime, même avec le bon mot de passe (en dernier)
+5 échecs par l'attaquant : 401 401 401 401 401 
+carol avec SON bon mot de passe : 429  (429 = bloquée 15 min)
