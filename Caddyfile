@@ -1,5 +1,7 @@
 {
 	auto_https off
+	# Java (ZAP) n'envoie pas de SNI pour « localhost » : sans ceci, Caddy ne trouve aucun certificat.
+	default_sni localhost
 }
 
 (app) {
